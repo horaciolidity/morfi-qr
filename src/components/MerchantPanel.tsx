@@ -30,6 +30,8 @@ import {
   Pencil,
   Plus,
   QrCode,
+  RefreshCw,
+  ShieldAlert,
   Sparkles,
   Store,
   Trash2,
@@ -51,6 +53,7 @@ import {
   FREE_TRIAL_SCANS,
   GALLERY_PRESETS,
   GalleryCategory,
+  getConsecutiveMonthKeys,
   getCurrentMonthKey,
   getPlanRateArs,
   getYearMonthKeys,
@@ -61,6 +64,8 @@ import {
   MENU_THEME_PRESETS,
   MenuDoc,
   MenuItemDoc,
+  MercadoPagoReturnInfo,
+  PaymentRecordDoc,
   PlanTier,
   PlanType,
   PRO_ANNUAL_RATE_ARS,
@@ -78,6 +83,8 @@ interface MerchantPanelProps {
   authReady: boolean;
   preferredPlan: PlanType;
   preferredTier: PlanTier;
+  mpReturnInfo?: MercadoPagoReturnInfo | null;
+  onClearMpReturn?: () => void;
   onPreviewMenu: (slug: string) => void;
 }
 
@@ -88,6 +95,8 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
   authReady,
   preferredPlan,
   preferredTier,
+  mpReturnInfo,
+  onClearMpReturn,
   onPreviewMenu,
 }) => {
   const [loading, setLoading] = useState(true);
@@ -140,9 +149,16 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
   const [checkoutTier, setCheckoutTier] = useState<PlanTier>('basico');
   const [checkoutPlan, setCheckoutPlan] = useState<PlanType>('mensual');
   const [payAmount, setPayAmount] = useState(String(BASIC_MONTHLY_RATE_ARS));
-  const [payNote, setPayNote] = useState('Pago por Mercado Pago');
+  const [payNote, setPayNote] = useState('Transferencia por Alias / CVU');
   const [mpDynamicUrl, setMpDynamicUrl] = useState<string | null>(null);
+  const [mpExternalRef, setMpExternalRef] = useState<string | null>(null);
+  const [mpApiConfigured, setMpApiConfigured] = useState(false);
   const [mpLoadingUrl, setMpLoadingUrl] = useState(false);
+  const [verifyingMp, setVerifyingMp] = useState(false);
+  const [showManualNoticeForm, setShowManualNoticeForm] = useState(false);
+  const [notices, setNotices] = useState<PaymentRecordDoc[]>([]);
+  const mpOpenedCheckoutRef = useRef(false);
+  const mpAutoVerifyHandledRef = useRef(false);
 
   // Edit Business Profile & Theme State
   const [editName, setEditName] = useState('');
@@ -162,32 +178,11 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4000);
+    const t = setTimeout(() => setToast(null), 5000);
     return () => clearTimeout(t);
   }, [toast]);
 
   const showMsg = (type: 'ok' | 'err', text: string) => setToast({ type, text });
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const mpStatus = params.get('mp_status');
-    if (!mpStatus) return;
-    if (mpStatus === 'approved') {
-      showMsg(
-        'ok',
-        '¡Pago aprobado en Mercado Pago! Informá el comprobante si tu mes todavía figura pendiente.',
-      );
-    } else if (mpStatus === 'pending') {
-      showMsg('ok', 'Tu pago en Mercado Pago quedó pendiente de acreditación.');
-    } else if (mpStatus === 'failure') {
-      showMsg('err', 'No se completó el pago en Mercado Pago. Podés volver a intentar.');
-    }
-    params.delete('mp_status');
-    const nextSearch = params.toString();
-    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
-    window.history.replaceState({}, '', nextUrl);
-  }, []);
 
   const loadMerchantData = async (uid: string) => {
     setLoading(true);
@@ -207,6 +202,7 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
         setMenu(null);
         setSubscription(null);
         setItems([]);
+        setNotices([]);
         setLoading(false);
         return;
       }
@@ -238,6 +234,22 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
         .map((d) => ({ id: d.id, ...(d.data() as MenuItemDoc) }))
         .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
       setItems(list);
+
+      try {
+        const noticesQ = query(
+          collection(db, 'payment_notices'),
+          where('ownerId', '==', uid),
+          limit(10),
+        );
+        const noticesSnap = await getDocs(noticesQ);
+        const myNotices = noticesSnap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as PaymentRecordDoc) }))
+          .filter((n) => n.merchantId === menuDoc.slug)
+          .reverse();
+        setNotices(myNotices);
+      } catch {
+        setNotices([]);
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'menus');
     } finally {
@@ -371,48 +383,266 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
     setCheckoutPlan(p);
     const rate = getPlanRateArs(t, p);
     setPayAmount(String(rate));
-    setPayNote(
-      `Mercado Pago · Plan ${t === 'pro' ? 'Pro' : 'Básico'} (${p === 'anual' ? '12 meses' : 'Mensual'})`,
-    );
+    setPayNote(`Transferencia · Plan ${t === 'pro' ? 'Pro' : 'Básico'} (${p === 'anual' ? '12 meses' : 'Mensual'})`);
+    setShowManualNoticeForm(false);
+    mpOpenedCheckoutRef.current = false;
     setShowPayReport(true);
   };
+
+  const verifyAndActivateMercadoPagoPayment = async (opts?: {
+    paymentId?: string | null;
+    externalReference?: string | null;
+    silentNotFound?: boolean;
+  }) => {
+    if (!user || !menu || verifyingMp) return false;
+    setVerifyingMp(true);
+    try {
+      const idToken = await user.getIdToken();
+      let storedRef: string | null = null;
+      try {
+        storedRef = window.localStorage.getItem(`menuqrpro_mp_ref_${menu.slug}`);
+      } catch {
+        // ignore storage errors
+      }
+
+      const resp = await fetch('/api/mercadopago', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          action: 'verify_payment',
+          slug: menu.slug,
+          paymentId: opts?.paymentId || undefined,
+          externalReference: opts?.externalReference || mpExternalRef || storedRef || undefined,
+        }),
+      });
+
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        if (!opts?.silentNotFound) {
+          showMsg('err', 'No pudimos conectar con el verificador de Mercado Pago.');
+        }
+        return false;
+      }
+
+      const data = (await resp.json()) as {
+        configured?: boolean;
+        verified?: boolean;
+        paymentId?: string;
+        amountArs?: number;
+        planTier?: PlanTier;
+        planType?: PlanType;
+        message?: string;
+        error?: string;
+      };
+
+      if (!data.configured) {
+        if (!opts?.silentNotFound) {
+          showMsg(
+            'err',
+            data.error || 'La verificación automática requiere MERCADOPAGO_ACCESS_TOKEN en el servidor.',
+          );
+        }
+        return false;
+      }
+
+      if (!data.verified || !data.paymentId) {
+        if (!opts?.silentNotFound) {
+          showMsg('err', data.message || data.error || 'Todavía no figura un pago aprobado en Mercado Pago.');
+        }
+        return false;
+      }
+
+      const mpPayDocId = `mp_${data.paymentId}`;
+      const existingPay = await getDoc(
+        doc(db, 'subscriptions', menu.slug, 'payments', mpPayDocId),
+      );
+      if (existingPay.exists()) {
+        try {
+          window.localStorage.removeItem(`menuqrpro_mp_ref_${menu.slug}`);
+        } catch {
+          // ignore
+        }
+        setShowPayReport(false);
+        showMsg('ok', `Pago #${data.paymentId} ya verificado y tu menú QR está activo.`);
+        await loadMerchantData(user.uid);
+        return true;
+      }
+
+      const verifiedTier: PlanTier = data.planTier === 'pro' ? 'pro' : 'basico';
+      const verifiedPlan: PlanType = data.planType === 'anual' ? 'anual' : 'mensual';
+      const verifiedAmount = getPlanRateArs(verifiedTier, verifiedPlan);
+      const monthsToAdd = getConsecutiveMonthKeys(verifiedPlan === 'anual' ? 12 : 1);
+      const nextMonths = Array.from(new Set([...(menu.enabledMonths || []), ...monthsToAdd]))
+        .sort()
+        .slice(-24);
+
+      const monthlyRate = getPlanRateArs(verifiedTier, 'mensual');
+      const annualRate = getPlanRateArs(verifiedTier, 'anual');
+      const prevPaid = subscription?.paidTotalArs ?? 0;
+      const prevBal = subscription?.balanceArs ?? 0;
+      const nextBalance = prevBal < 0 ? Math.min(0, prevBal + verifiedAmount) : prevBal;
+
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'subscriptions', menu.slug), {
+        planTier: verifiedTier,
+        planType: verifiedPlan,
+        monthlyRateArs: monthlyRate,
+        annualRateArs: annualRate,
+        balanceArs: nextBalance,
+        paidTotalArs: prevPaid + verifiedAmount,
+        enabledMonths: nextMonths,
+        isEnabled: true,
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'menus', menu.slug), {
+        isEnabled: true,
+        enabledMonths: nextMonths,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'subscriptions', menu.slug, 'payments', mpPayDocId), {
+        merchantId: menu.slug,
+        ownerId: user.uid,
+        amountArs: verifiedAmount,
+        type: 'pago_recibido',
+        monthKey: getCurrentMonthKey(),
+        note: `MP #${data.paymentId} · Plan ${verifiedTier === 'pro' ? 'Pro' : 'Básico'} (${
+          verifiedPlan === 'anual' ? '12 meses' : 'Mensual'
+        })`,
+        status: 'acreditado',
+        createdAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'payment_notices', mpPayDocId), {
+        merchantId: menu.slug,
+        ownerId: user.uid,
+        amountArs: verifiedAmount,
+        type: 'pago_recibido',
+        monthKey: getCurrentMonthKey(),
+        note: `MP #${data.paymentId} · Pago automático verificado (${
+          verifiedTier === 'pro' ? 'Pro' : 'Básico'
+        })`,
+        status: 'acreditado',
+        createdAt: serverTimestamp(),
+      });
+
+      await batch.commit();
+
+      try {
+        window.localStorage.removeItem(`menuqrpro_mp_ref_${menu.slug}`);
+      } catch {
+        // ignore
+      }
+      mpOpenedCheckoutRef.current = false;
+      setShowPayReport(false);
+      showMsg(
+        'ok',
+        `¡Pago verificado en Mercado Pago (#${data.paymentId})! Tu Plan ${
+          verifiedTier === 'pro' ? 'Pro' : 'Básico'
+        } quedó activo al instante.`,
+      );
+      await loadMerchantData(user.uid);
+      return true;
+    } catch (err) {
+      if (!opts?.silentNotFound) {
+        showMsg(
+          'err',
+          err instanceof Error ? err.message : 'No pudimos verificar el pago en Mercado Pago.',
+        );
+      }
+      return false;
+    } finally {
+      setVerifyingMp(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!authReady || !user || !menu || !mpReturnInfo || mpAutoVerifyHandledRef.current) return;
+    mpAutoVerifyHandledRef.current = true;
+
+    if (mpReturnInfo.mpStatus === 'failure' || mpReturnInfo.mpStatus === 'rejected') {
+      showMsg('err', 'El pago no se completó en Mercado Pago. Podés intentarlo nuevamente.');
+      onClearMpReturn?.();
+      return;
+    }
+
+    verifyAndActivateMercadoPagoPayment({
+      paymentId: mpReturnInfo.paymentId,
+      externalReference: mpReturnInfo.externalReference,
+      silentNotFound: false,
+    }).finally(() => {
+      onClearMpReturn?.();
+    });
+  }, [authReady, user, menu, mpReturnInfo]);
 
   useEffect(() => {
     if (!showPayReport || !menu || !user) return;
     let active = true;
     setMpLoadingUrl(true);
     setMpDynamicUrl(null);
-    fetch('/api/mercadopago', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        slug: menu.slug,
-        businessName: menu.businessName,
-        payerEmail: user.email || '',
-        planTier: checkoutTier,
-        planType: checkoutPlan,
-      }),
-    })
-      .then(async (resp) => {
+    setMpApiConfigured(false);
+
+    (async () => {
+      try {
+        const idToken = await user.getIdToken();
+        const resp = await fetch('/api/mercadopago', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            action: 'create_preference',
+            slug: menu.slug,
+            businessName: menu.businessName,
+            payerEmail: user.email || '',
+            planTier: checkoutTier,
+            planType: checkoutPlan,
+          }),
+        });
         const contentType = resp.headers.get('content-type') || '';
-        if (!contentType.includes('application/json')) return null;
-        return (await resp.json()) as { configured?: boolean; initPoint?: string };
-      })
-      .then((data) => {
-        if (active && data?.configured && data.initPoint && isValidSafeHttpsUrl(data.initPoint)) {
+        if (!contentType.includes('application/json')) return;
+        const data = (await resp.json()) as {
+          configured?: boolean;
+          initPoint?: string;
+          externalReference?: string;
+        };
+        if (!active) return;
+        setMpApiConfigured(Boolean(data?.configured));
+        if (data?.externalReference) {
+          setMpExternalRef(data.externalReference);
+          try {
+            window.localStorage.setItem(`menuqrpro_mp_ref_${menu.slug}`, data.externalReference);
+          } catch {
+            // ignore
+          }
+        }
+        if (data?.configured && data.initPoint && isValidSafeHttpsUrl(data.initPoint)) {
           setMpDynamicUrl(data.initPoint);
         }
-      })
-      .catch(() => {
+      } catch {
         // fallback cleanly to configured SuperAdmin link/alias
-      })
-      .finally(() => {
+      } finally {
         if (active) setMpLoadingUrl(false);
-      });
+      }
+    })();
+
     return () => {
       active = false;
     };
   }, [showPayReport, checkoutTier, checkoutPlan, menu, user]);
+
+  useEffect(() => {
+    if (!showPayReport || !mpApiConfigured || !menu || !user) return;
+    const onFocus = () => {
+      if (mpOpenedCheckoutRef.current && !verifyingMp) {
+        verifyAndActivateMercadoPagoPayment({ silentNotFound: true });
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [showPayReport, mpApiConfigured, menu, user, verifyingMp, mpExternalRef]);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -748,15 +978,16 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
         amountArs: Math.round(amt),
         type: 'pago_recibido',
         monthKey: getCurrentMonthKey(),
-        note: payNote.trim().slice(0, 200) || 'Pago por Mercado Pago informado',
+        note: payNote.trim().slice(0, 200) || 'Transferencia informada',
         status: 'pendiente',
         createdAt: serverTimestamp(),
       });
       setShowPayReport(false);
       showMsg(
         'ok',
-        'Aviso de pago enviado. El administrador acreditará tu pago de Mercado Pago y habilitará tus meses.',
+        'Comprobante enviado. El administrador verificará la acreditación y habilitará tus meses.',
       );
+      await loadMerchantData(user.uid);
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'payment_notices');
     } finally {
@@ -1154,8 +1385,44 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
   const activeTheme =
     MENU_THEME_PRESETS[menu.themePreset || 'burger'] || MENU_THEME_PRESETS.burger;
 
+  const latestNotice = notices[0] || null;
+
   return (
     <div className="max-w-6xl mx-auto px-6 py-10">
+      {verifyingMp ? (
+        <div className="mb-6 px-4 py-3.5 rounded-xl border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/50 text-sky-900 dark:text-sky-200 text-sm font-semibold flex items-center gap-2.5">
+          <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+          <span>Verificando tu pago directamente con Mercado Pago...</span>
+        </div>
+      ) : null}
+
+      {latestNotice && latestNotice.status === 'rechazado' && !isActiveCurrentMonth ? (
+        <div className="mb-6 px-4 py-3.5 rounded-xl border border-red-300 dark:border-red-800/60 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="w-4 h-4 mt-0.5 shrink-0" />
+            <div>
+              <p className="font-bold">Tu último aviso de pago fue rechazado</p>
+              <p className="text-xs opacity-90 mt-0.5">{latestNotice.note}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => openMercadoPagoCheckout()}
+            className="px-3.5 py-2 bg-[#009EE3] text-white text-xs font-bold rounded-lg hover:bg-[#0089C7] shrink-0 cursor-pointer"
+          >
+            Pagar con Mercado Pago
+          </button>
+        </div>
+      ) : null}
+
+      {latestNotice && latestNotice.status === 'pendiente' && !isActiveCurrentMonth ? (
+        <div className="mb-6 px-4 py-3 rounded-xl border border-amber-200 dark:border-amber-800/50 bg-amber-50/70 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-xs font-medium">
+          Tenés un aviso manual pendiente de revisión por {formatArs(latestNotice.amountArs)} (
+          {latestNotice.note}). Si preferís activación inmediata sin esperar aprobación, pagá con el
+          botón de Mercado Pago.
+        </div>
+      ) : null}
+
       {toast ? (
         <div
           className={`mb-6 px-4 py-3 rounded-xl border text-sm font-medium flex items-center justify-between ${
@@ -2571,25 +2838,56 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
 
                     {mpLoadingUrl ? (
                       <p className="text-xs text-sky-800 dark:text-sky-300">
-                        Preparando botón de Mercado Pago...
+                        Preparando checkout automático de Mercado Pago...
                       </p>
                     ) : checkoutHref ? (
-                      <a
-                        href={checkoutHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#009EE3] text-white text-sm font-bold rounded-lg hover:bg-[#0089C7] transition-colors"
-                      >
-                        <CreditCard className="w-4 h-4" />
-                        <span>Pagar ahora en Mercado Pago</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
+                      <div className="space-y-2.5">
+                        <a
+                          href={checkoutHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => {
+                            mpOpenedCheckoutRef.current = true;
+                          }}
+                          className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 bg-[#009EE3] text-white text-sm font-bold rounded-lg hover:bg-[#0089C7] transition-colors"
+                        >
+                          <CreditCard className="w-4 h-4" />
+                          <span>Pagar ahora con Mercado Pago</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+
+                        {mpApiConfigured ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={verifyingMp}
+                              onClick={() =>
+                                verifyAndActivateMercadoPagoPayment({ silentNotFound: false })
+                              }
+                              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-emerald-700 text-white text-xs font-bold rounded-lg hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer"
+                            >
+                              <RefreshCw
+                                className={`w-3.5 h-3.5 ${verifyingMp ? 'animate-spin' : ''}`}
+                              />
+                              <span>
+                                {verifyingMp
+                                  ? 'Verificando pago con Mercado Pago...'
+                                  : 'Ya pagué · Verificar y activar al instante'}
+                              </span>
+                            </button>
+                            <p className="text-[11px] text-sky-900/80 dark:text-sky-200/80 leading-relaxed">
+                              Al aprobarse el pago en Mercado Pago, tu suscripción y tu menú QR se
+                              activan automáticamente sin esperar aprobación manual.
+                            </p>
+                          </>
+                        ) : null}
+                      </div>
                     ) : null}
 
                     {billingSettings.mpAlias || billingSettings.mpCvu ? (
                       <div className="pt-2 border-t border-sky-200/80 dark:border-sky-800/40 text-xs space-y-1.5">
                         <p className="text-sky-900 dark:text-sky-200 font-semibold">
-                          {billingSettings.mpOwnerName || 'Cuenta Mercado Pago'}
+                          {billingSettings.mpOwnerName || 'Cuenta Mercado Pago (Transferencia)'}
                         </p>
                         {billingSettings.mpAlias ? (
                           <div className="flex items-center justify-between gap-2">
@@ -2644,59 +2942,78 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
                 );
               })()}
 
-              {/* Payment Confirmation Notice */}
-              <form
-                onSubmit={handleReportPayment}
-                className="pt-3 border-t border-neutral-200 dark:border-white/10 space-y-3"
-              >
-                <p className="text-xs font-bold text-neutral-800 dark:text-neutral-200">
-                  ¿Ya pagaste? Informá tu comprobante para activar el plan:
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400 mb-1">
-                      Monto abonado (ARS)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min={1}
-                      value={payAmount}
-                      onChange={(e) => setPayAmount(e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#141211] text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-white/15 rounded-lg"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400 mb-1">
-                      Nº operación / Comprobante MP
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={payNote}
-                      onChange={(e) => setPayNote(e.target.value)}
-                      placeholder="Ej. Mercado Pago #123456"
-                      className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141211] text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-white/15 rounded-lg"
-                    />
-                  </div>
-                </div>
-                <div className="flex justify-end gap-2 pt-1">
+              {/* Manual Transfer Receipt Toggle (Alias / CVU fallback) */}
+              {mpApiConfigured && !showManualNoticeForm ? (
+                <div className="pt-2 border-t border-neutral-200 dark:border-white/10 flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowManualNoticeForm(true)}
+                    className="text-xs font-semibold text-neutral-600 dark:text-neutral-300 hover:underline cursor-pointer"
+                  >
+                    ¿Transferiste por Alias/CVU? Informar comprobante manual
+                  </button>
                   <button
                     type="button"
                     onClick={() => setShowPayReport(false)}
-                    className="px-4 py-2 text-sm border border-neutral-300 dark:border-white/15 text-neutral-800 dark:text-neutral-200 rounded-lg cursor-pointer"
+                    className="px-4 py-2 text-xs font-semibold border border-neutral-300 dark:border-white/15 text-neutral-800 dark:text-neutral-200 rounded-lg cursor-pointer"
                   >
                     Cerrar
                   </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="px-4 py-2 bg-[#D62300] text-white text-sm font-bold rounded-lg hover:bg-[#B91C00] cursor-pointer"
-                  >
-                    {saving ? 'Enviando...' : 'Informar pago y aplicar plan'}
-                  </button>
                 </div>
-              </form>
+              ) : (
+                <form
+                  onSubmit={handleReportPayment}
+                  className="pt-3 border-t border-neutral-200 dark:border-white/10 space-y-3"
+                >
+                  <p className="text-xs font-bold text-neutral-800 dark:text-neutral-200">
+                    ¿Transferiste por Alias / CVU? Informá tu comprobante para revisión:
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400 mb-1">
+                        Monto abonado (ARS)
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min={1}
+                        value={payAmount}
+                        onChange={(e) => setPayAmount(e.target.value)}
+                        className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#141211] text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-white/15 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400 mb-1">
+                        Nº operación / Comprobante
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={payNote}
+                        onChange={(e) => setPayNote(e.target.value)}
+                        placeholder="Ej. Transferencia #123456"
+                        className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141211] text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-white/15 rounded-lg"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowPayReport(false)}
+                      className="px-4 py-2 text-sm border border-neutral-300 dark:border-white/15 text-neutral-800 dark:text-neutral-200 rounded-lg cursor-pointer"
+                    >
+                      Cerrar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="px-4 py-2 bg-[#D62300] text-white text-sm font-bold rounded-lg hover:bg-[#B91C00] cursor-pointer"
+                    >
+                      {saving ? 'Enviando...' : 'Informar comprobante manual'}
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           </div>
         </div>

@@ -13,6 +13,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  AlertTriangle,
   CalendarCheck,
   CheckCircle2,
   CreditCard,
@@ -25,8 +26,10 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Wallet,
   X,
+  XCircle,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
@@ -35,6 +38,7 @@ import {
   BillingSettingsDoc,
   DEFAULT_BILLING_SETTINGS,
   formatArs,
+  getConsecutiveMonthKeys,
   getCurrentMonthKey,
   getPlanRateArs,
   getYearMonthKeys,
@@ -75,6 +79,13 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
   const [ledgerAmount, setLedgerAmount] = useState('10000');
   const [ledgerAction, setLedgerAction] = useState<'pago' | 'cargo' | 'saldo'>('pago');
   const [ledgerNote, setLedgerNote] = useState('Pago mensual acreditado');
+
+  // Reject Order Modal
+  const [rejectTarget, setRejectTarget] = useState<PaymentRecordDoc | null>(null);
+  const [rejectReason, setRejectReason] = useState('Comprobante no verificado o no acreditado');
+
+  // Delete Merchant Account Modal
+  const [deleteTarget, setDeleteTarget] = useState<SubscriptionDoc | null>(null);
 
   const isSuperAdmin =
     Boolean(user?.emailVerified) && user?.email?.toLowerCase() === SUPERADMIN_EMAIL.toLowerCase();
@@ -405,17 +416,12 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
   };
 
   const handleApprovePendingPayment = async (p: PaymentRecordDoc) => {
-    if (!p.id) return;
+    if (!isSuperAdmin || !p.id) return;
     const sub = subscribers.find((s) => s.merchantId === p.merchantId);
     if (!sub) return;
 
     setBusyId(p.id);
     try {
-      const currentMonth = getCurrentMonthKey();
-      const nextMonths = sub.enabledMonths.includes(currentMonth)
-        ? sub.enabledMonths
-        : [...sub.enabledMonths, currentMonth].sort().slice(0, 24);
-
       const isProPayment =
         p.amountArs === PRO_MONTHLY_RATE_ARS ||
         p.amountArs === PRO_ANNUAL_RATE_ARS ||
@@ -425,8 +431,13 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
         p.amountArs === BASIC_ANNUAL_RATE_ARS || p.amountArs === PRO_ANNUAL_RATE_ARS
           ? 'anual'
           : sub.planType;
+      const monthsToAdd = getConsecutiveMonthKeys(nextPlanType === 'anual' ? 12 : 1);
+      const nextMonths = Array.from(new Set([...(sub.enabledMonths || []), ...monthsToAdd]))
+        .sort()
+        .slice(-24);
       const monthlyRate = nextTier === 'pro' ? PRO_MONTHLY_RATE_ARS : BASIC_MONTHLY_RATE_ARS;
       const annualRate = nextTier === 'pro' ? PRO_ANNUAL_RATE_ARS : BASIC_ANNUAL_RATE_ARS;
+      const nextBalance = sub.balanceArs < 0 ? Math.min(0, sub.balanceArs + p.amountArs) : sub.balanceArs;
 
       const batch = writeBatch(db);
       batch.update(doc(db, 'payment_notices', p.id), {
@@ -437,7 +448,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
         planType: nextPlanType,
         monthlyRateArs: monthlyRate,
         annualRateArs: annualRate,
-        balanceArs: sub.balanceArs + p.amountArs,
+        balanceArs: nextBalance,
         paidTotalArs: sub.paidTotalArs + p.amountArs,
         isEnabled: true,
         enabledMonths: nextMonths,
@@ -450,10 +461,92 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
       });
 
       await batch.commit();
-      showMsg('ok', `Pago de ${formatArs(p.amountArs)} acreditado para ${sub.businessName}.`);
+      showMsg(
+        'ok',
+        `Pago de ${formatArs(p.amountArs)} acreditado para ${sub.businessName} (${
+          nextPlanType === 'anual' ? '12 meses' : 'mes actual'
+        } habilitados).`,
+      );
       await loadAdminData();
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `payment_notices/${p.id}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRejectPendingPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSuperAdmin || !rejectTarget?.id) return;
+    const target = rejectTarget;
+    const cleanReason =
+      rejectReason.trim().slice(0, 140) || 'Comprobante no verificado o no acreditado';
+
+    setBusyId(target.id!);
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'payment_notices', target.id!), {
+        status: 'rechazado',
+        note: `Rechazado: ${cleanReason}`.slice(0, 200),
+      });
+      await batch.commit();
+
+      setPendingPayments((prev) => prev.filter((item) => item.id !== target.id));
+      setRejectTarget(null);
+      showMsg('ok', `Pedido de ${target.merchantId} rechazado correctamente.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `payment_notices/${target.id}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!isSuperAdmin || !deleteTarget) return;
+    const target = deleteTarget;
+    setBusyId(target.merchantId);
+
+    try {
+      const refsToDelete = [
+        doc(db, 'menus', target.merchantId),
+        doc(db, 'subscriptions', target.merchantId),
+      ];
+
+      const itemsSnap = await getDocs(
+        query(collection(db, 'menus', target.merchantId, 'items'), limit(500)),
+      );
+      itemsSnap.forEach((d) => refsToDelete.push(d.ref));
+
+      const paysSnap = await getDocs(
+        query(collection(db, 'subscriptions', target.merchantId, 'payments'), limit(500)),
+      );
+      paysSnap.forEach((d) => refsToDelete.push(d.ref));
+
+      const noticesSnap = await getDocs(
+        query(
+          collection(db, 'payment_notices'),
+          where('merchantId', '==', target.merchantId),
+          limit(200),
+        ),
+      );
+      noticesSnap.forEach((d) => refsToDelete.push(d.ref));
+
+      for (let i = 0; i < refsToDelete.length; i += 450) {
+        const chunk = refsToDelete.slice(i, i + 450);
+        const batch = writeBatch(db);
+        chunk.forEach((ref) => batch.delete(ref));
+        await batch.commit();
+      }
+
+      setSubscribers((prev) => prev.filter((s) => s.merchantId !== target.merchantId));
+      setPendingPayments((prev) => prev.filter((p) => p.merchantId !== target.merchantId));
+      setDeleteTarget(null);
+      showMsg(
+        'ok',
+        `Cuenta de ${target.businessName} (${target.ownerEmail}) eliminada por completo.`,
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `subscriptions/${target.merchantId}`);
     } finally {
       setBusyId(null);
     }
@@ -758,14 +851,29 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
                   <span className="mx-2 text-neutral-300 dark:text-neutral-600">·</span>
                   <span className="text-neutral-600 dark:text-neutral-300">{p.note}</span>
                 </div>
-                <button
-                  type="button"
-                  disabled={busyId === p.id}
-                  onClick={() => handleApprovePendingPayment(p)}
-                  className="px-3.5 py-1.5 bg-emerald-700 text-white text-xs font-semibold rounded-lg hover:bg-emerald-800 cursor-pointer shrink-0"
-                >
-                  Aprobar y habilitar mes
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={busyId === p.id}
+                    onClick={() => handleApprovePendingPayment(p)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-700 text-white text-xs font-semibold rounded-lg hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Aprobar pedido</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === p.id}
+                    onClick={() => {
+                      setRejectTarget(p);
+                      setRejectReason('Comprobante no verificado o no acreditado');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-300 text-xs font-semibold rounded-lg hover:bg-red-100 dark:hover:bg-red-950/80 disabled:opacity-50 cursor-pointer"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    <span>Rechazar pedido</span>
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -947,6 +1055,17 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                         <span>Ver QR</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => setDeleteTarget(sub)}
+                        title="Eliminar cuenta y menú completo"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 border border-red-300 dark:border-red-800/60 text-red-700 dark:text-red-400 text-xs font-semibold rounded-lg hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Eliminar cuenta</span>
                       </button>
                     </div>
                   </div>
@@ -1159,6 +1278,113 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Reject Pending Order Modal */}
+      {rejectTarget ? (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#1E1B19] border border-neutral-200 dark:border-white/10 w-full max-w-md rounded-2xl p-6">
+            <div className="flex items-center justify-between pb-3 border-b border-neutral-200 dark:border-white/10">
+              <h3 className="font-display text-lg font-bold text-neutral-900 dark:text-white flex items-center gap-2">
+                <XCircle className="w-5 h-5 text-red-600" />
+                Rechazar pedido de pago
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="p-1 text-neutral-500 dark:text-neutral-400 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleRejectPendingPayment} className="mt-4 space-y-4">
+              <p className="text-xs text-neutral-600 dark:text-neutral-300">
+                Local: <strong className="font-mono">{rejectTarget.merchantId}</strong> · Monto:{' '}
+                <strong className="font-mono">{formatArs(rejectTarget.amountArs)}</strong>
+              </p>
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
+                  Motivo del rechazo (lo verá el dueño del local)
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={140}
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="Ej. Transferencia no acreditada en cuenta"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#141211] text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-white/15 rounded-lg"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setRejectTarget(null)}
+                  className="px-4 py-2 text-sm border border-neutral-300 dark:border-white/15 text-neutral-800 dark:text-neutral-200 rounded-lg cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyId === rejectTarget.id}
+                  className="px-4 py-2 bg-red-700 text-white text-sm font-bold rounded-lg hover:bg-red-800 disabled:opacity-50 cursor-pointer"
+                >
+                  {busyId === rejectTarget.id ? 'Rechazando...' : 'Confirmar rechazo'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Delete Merchant Account Confirmation Modal */}
+      {deleteTarget ? (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#1E1B19] border border-red-300 dark:border-red-800/60 w-full max-w-md rounded-2xl p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-400 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-display text-lg font-bold text-neutral-900 dark:text-white">
+                  Eliminar cuenta de {deleteTarget.businessName}
+                </h3>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5 font-mono">
+                  /{deleteTarget.merchantId} · {deleteTarget.ownerEmail}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-sm text-neutral-700 dark:text-neutral-300 leading-relaxed">
+              Esta acción borrará de forma permanente el menú QR, todos sus platos cargados, su
+              historial de pagos, sus avisos y su suscripción. No se puede deshacer.
+            </p>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 text-sm border border-neutral-300 dark:border-white/15 text-neutral-800 dark:text-neutral-200 rounded-lg cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={busyId === deleteTarget.merchantId}
+                onClick={handleDeleteAccount}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-red-700 text-white text-sm font-bold rounded-lg hover:bg-red-800 disabled:opacity-50 cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>
+                  {busyId === deleteTarget.merchantId ? 'Eliminando...' : 'Sí, eliminar cuenta'}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

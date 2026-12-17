@@ -35,10 +35,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerified() && (
-        request.auth.token.email == 'horaciowalterortiz@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isVerified() && request.auth.token.email == 'horaciowalterortiz@gmail.com';
     }
 
     // =========================================================================
@@ -218,12 +215,22 @@ service cloud.firestore {
           (
             isVerified() && (
               isAdmin() || (
-                existing().ownerId == request.auth.uid &&
-                incoming().diff(existing()).affectedKeys().hasOnly([
-                  'businessName', 'rubro', 'neighborhood', 'hours',
-                  'whatsapp', 'tagline', 'coverImage', 'themePreset', 'bgStyle',
-                  'categories', 'updatedAt'
-                ])
+                existing().ownerId == request.auth.uid && (
+                  incoming().diff(existing()).affectedKeys().hasOnly([
+                    'businessName', 'rubro', 'neighborhood', 'hours',
+                    'whatsapp', 'tagline', 'coverImage', 'themePreset', 'bgStyle',
+                    'categories', 'updatedAt'
+                  ]) || (
+                    incoming().diff(existing()).affectedKeys().hasOnly([
+                      'isEnabled', 'enabledMonths', 'updatedAt'
+                    ]) &&
+                    incoming().isEnabled == true &&
+                    incoming().enabledMonths.size() >= 1 &&
+                    getAfter(/databases/$(database)/documents/subscriptions/$(menuId)).data.isEnabled == true &&
+                    getAfter(/databases/$(database)/documents/subscriptions/$(menuId)).data.enabledMonths == incoming().enabledMonths &&
+                    getAfter(/databases/$(database)/documents/subscriptions/$(menuId)).data.paidTotalArs > get(/databases/$(database)/documents/subscriptions/$(menuId)).data.paidTotalArs
+                  )
+                )
               )
             )
           ) || (
@@ -322,10 +329,24 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           isAdmin() || (
-            existing().ownerId == request.auth.uid &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'businessName', 'planType', 'planTier', 'monthlyRateArs', 'annualRateArs', 'updatedAt'
-            ])
+            existing().ownerId == request.auth.uid && (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'businessName', 'planType', 'planTier', 'monthlyRateArs', 'annualRateArs', 'updatedAt'
+              ]) || (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'planTier', 'planType', 'monthlyRateArs', 'annualRateArs',
+                  'balanceArs', 'paidTotalArs', 'enabledMonths', 'isEnabled', 'updatedAt'
+                ]) &&
+                incoming().isEnabled == true &&
+                incoming().paidTotalArs > existing().paidTotalArs &&
+                (incoming().paidTotalArs - existing().paidTotalArs) in [10000, 20000, 100000, 200000] &&
+                incoming().balanceArs >= existing().balanceArs &&
+                incoming().enabledMonths.size() >= 1 &&
+                incoming().enabledMonths.size() <= 24 &&
+                getAfter(/databases/$(database)/documents/menus/$(merchantId)).data.isEnabled == true &&
+                getAfter(/databases/$(database)/documents/menus/$(merchantId)).data.enabledMonths == incoming().enabledMonths
+              )
+            )
           )
         );
 
@@ -345,9 +366,20 @@ service cloud.firestore {
           incoming().createdAt == request.time && (
             isAdmin() || (
               incoming().ownerId == request.auth.uid &&
-              incoming().status == 'pendiente' &&
-              incoming().type == 'pago_recibido' &&
-              get(/databases/$(database)/documents/subscriptions/$(merchantId)).data.ownerId == request.auth.uid
+              get(/databases/$(database)/documents/subscriptions/$(merchantId)).data.ownerId == request.auth.uid && (
+                (
+                  incoming().status == 'pendiente' &&
+                  incoming().type == 'pago_recibido'
+                ) || (
+                  paymentId.matches('^mp_[0-9]{5,32}$') &&
+                  !exists(/databases/$(database)/documents/subscriptions/$(merchantId)/payments/$(paymentId)) &&
+                  incoming().status == 'acreditado' &&
+                  incoming().type == 'pago_recibido' &&
+                  incoming().amountArs in [10000, 20000, 100000, 200000] &&
+                  incoming().note.matches('^MP #[0-9]{5,32}.*') &&
+                  getAfter(/databases/$(database)/documents/subscriptions/$(merchantId)).data.paidTotalArs == get(/databases/$(database)/documents/subscriptions/$(merchantId)).data.paidTotalArs + incoming().amountArs
+                )
+              )
             )
           );
 
@@ -376,9 +408,20 @@ service cloud.firestore {
         incoming().createdAt == request.time && (
           isAdmin() || (
             incoming().ownerId == request.auth.uid &&
-            incoming().status == 'pendiente' &&
-            incoming().type == 'pago_recibido' &&
-            get(/databases/$(database)/documents/subscriptions/$(incoming().merchantId)).data.ownerId == request.auth.uid
+            get(/databases/$(database)/documents/subscriptions/$(incoming().merchantId)).data.ownerId == request.auth.uid && (
+              (
+                incoming().status == 'pendiente' &&
+                incoming().type == 'pago_recibido'
+              ) || (
+                noticeId.matches('^mp_[0-9]{5,32}$') &&
+                !exists(/databases/$(database)/documents/payment_notices/$(noticeId)) &&
+                incoming().status == 'acreditado' &&
+                incoming().type == 'pago_recibido' &&
+                incoming().amountArs in [10000, 20000, 100000, 200000] &&
+                incoming().note.matches('^MP #[0-9]{5,32}.*') &&
+                existsAfter(/databases/$(database)/documents/subscriptions/$(incoming().merchantId)/payments/$(noticeId))
+              )
+            )
           )
         );
 

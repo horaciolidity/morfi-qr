@@ -3,6 +3,7 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import { LogOut, MessageCircle, Moon, Sun } from 'lucide-react';
 import { auth, logoutUser, signInWithGoogle } from './lib/firebase';
 import {
+  MercadoPagoReturnInfo,
   PlanTier,
   PlanType,
   SUPERADMIN_EMAIL,
@@ -38,10 +39,18 @@ function readInitialTheme(): ThemeMode {
   return 'light';
 }
 
-function readMpStatusFromUrl(): string | null {
+function readMpReturnFromUrl(): MercadoPagoReturnInfo | null {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(window.location.search);
-  return params.get('mp_status');
+  const mpStatus = params.get('mp_status') || params.get('collection_status') || params.get('status');
+  const paymentId = params.get('payment_id') || params.get('collection_id');
+  const externalReference = params.get('external_reference') || params.get('mp_ref');
+  if (!mpStatus && !paymentId && !externalReference) return null;
+  return {
+    mpStatus,
+    paymentId,
+    externalReference,
+  };
 }
 
 export default function App() {
@@ -49,14 +58,39 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
 
   const initialMenu = readMenuParamFromUrl();
-  const initialMpStatus = readMpStatusFromUrl();
+  const [mpReturnInfo, setMpReturnInfo] = useState<MercadoPagoReturnInfo | null>(() =>
+    readMpReturnFromUrl(),
+  );
   const [view, setView] = useState<AppView>(
-    initialMenu ? 'menu' : initialMpStatus ? 'merchant' : 'landing',
+    initialMenu ? 'menu' : mpReturnInfo ? 'merchant' : 'landing',
   );
   const [activeMenuSlug, setActiveMenuSlug] = useState<string>(initialMenu || '');
   const [preferredPlan, setPreferredPlan] = useState<PlanType>('mensual');
   const [preferredTier, setPreferredTier] = useState<PlanTier>('basico');
   const [themeMode, setThemeMode] = useState<ThemeMode>(readInitialTheme);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !mpReturnInfo) return;
+    const params = new URLSearchParams(window.location.search);
+    [
+      'mp_status',
+      'mp_ref',
+      'collection_id',
+      'collection_status',
+      'payment_id',
+      'status',
+      'external_reference',
+      'payment_type',
+      'merchant_order_id',
+      'preference_id',
+      'site_id',
+      'processing_mode',
+      'merchant_account_id',
+    ].forEach((k) => params.delete(k));
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
+    window.history.replaceState({}, '', nextUrl);
+  }, [mpReturnInfo]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', themeMode === 'dark');
@@ -315,6 +349,8 @@ export default function App() {
               authReady={authReady}
               preferredPlan={preferredPlan}
               preferredTier={preferredTier}
+              mpReturnInfo={mpReturnInfo}
+              onClearMpReturn={() => setMpReturnInfo(null)}
               onPreviewMenu={navigateToMenu}
             />
           ) : null}

@@ -164,8 +164,14 @@ export interface PaymentRecordDoc {
   type: 'cargo_mensual' | 'cargo_anual' | 'pago_recibido' | 'ajuste';
   monthKey: string;
   note: string;
-  status: 'pendiente' | 'acreditado';
+  status: 'pendiente' | 'acreditado' | 'rechazado';
   createdAt?: unknown;
+}
+
+export interface MercadoPagoReturnInfo {
+  mpStatus: string | null;
+  paymentId: string | null;
+  externalReference: string | null;
 }
 
 export interface BillingSettingsDoc {
@@ -315,6 +321,19 @@ export function getCurrentMonthKey(): string {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   return `${y}-${m}`;
+}
+
+export function getConsecutiveMonthKeys(count: number, startDate: Date = new Date()): string[] {
+  const keys: string[] = [];
+  const baseYear = startDate.getFullYear();
+  const baseMonth = startDate.getMonth();
+  for (let i = 0; i < count; i += 1) {
+    const d = new Date(baseYear, baseMonth + i, 1);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    keys.push(`${y}-${m}`);
+  }
+  return keys;
 }
 
 export function getYearMonthKeys(year: number): { key: string; shortLabel: string; fullLabel: string }[] {
