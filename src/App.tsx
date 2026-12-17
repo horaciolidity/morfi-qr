@@ -1,8 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { LogOut, Moon, Sun } from 'lucide-react';
+import { LogOut, MessageCircle, Moon, Sun } from 'lucide-react';
 import { auth, logoutUser, signInWithGoogle } from './lib/firebase';
-import { PlanTier, PlanType, SUPERADMIN_EMAIL } from './types/morfi';
+import {
+  PlanTier,
+  PlanType,
+  SUPERADMIN_EMAIL,
+  SUPPORT_WHATSAPP_DISPLAY,
+  SUPPORT_WHATSAPP_URL,
+} from './types/morfi';
 import { MorfiLogo } from './components/MorfiLogo';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -47,7 +53,7 @@ export default function App() {
   const [view, setView] = useState<AppView>(
     initialMenu ? 'menu' : initialMpStatus ? 'merchant' : 'landing',
   );
-  const [activeMenuSlug, setActiveMenuSlug] = useState<string>(initialMenu || 'la-plancha');
+  const [activeMenuSlug, setActiveMenuSlug] = useState<string>(initialMenu || '');
   const [preferredPlan, setPreferredPlan] = useState<PlanType>('mensual');
   const [preferredTier, setPreferredTier] = useState<PlanTier>('basico');
   const [themeMode, setThemeMode] = useState<ThemeMode>(readInitialTheme);
@@ -137,6 +143,7 @@ export default function App() {
         <PublicMenuView
           slug={activeMenuSlug}
           onBackHome={() => navigateToAppView('landing')}
+          onGoToMerchant={() => handleStartMerchant('mensual', 'basico')}
         />
         <OfflineIndicator />
       </ErrorBoundary>
@@ -172,13 +179,6 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => navigateToMenu('la-plancha')}
-                className="hover:text-neutral-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Menú Demo
-              </button>
-              <button
-                type="button"
                 onClick={() => navigateToAppView('landing', 'planes')}
                 className="hover:text-neutral-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
@@ -207,6 +207,16 @@ export default function App() {
             </nav>
 
             <div className="flex items-center gap-2.5 shrink-0">
+              <a
+                href={SUPPORT_WHATSAPP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`Soporte por WhatsApp: ${SUPPORT_WHATSAPP_DISPLAY}`}
+                className="hidden lg:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 rounded-lg hover:bg-emerald-100 dark:hover:bg-emerald-950/60 transition-colors whitespace-nowrap shrink-0"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>Soporte</span>
+              </a>
               <PWAInstallButton />
               <button
                 type="button"
@@ -262,13 +272,6 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => navigateToMenu('la-plancha')}
-              className="whitespace-nowrap shrink-0"
-            >
-              Menú Demo
-            </button>
-            <button
-              type="button"
               onClick={() => navigateToAppView('landing', 'planes')}
               className="whitespace-nowrap shrink-0"
             >
@@ -281,6 +284,14 @@ export default function App() {
             >
               Mi Local
             </button>
+            <a
+              href={SUPPORT_WHATSAPP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="whitespace-nowrap shrink-0 text-emerald-700 dark:text-emerald-400 font-semibold"
+            >
+              Soporte {SUPPORT_WHATSAPP_DISPLAY}
+            </a>
             {isSuperAdmin ? (
               <button
                 type="button"
@@ -295,10 +306,7 @@ export default function App() {
 
         <main className="flex-1">
           {view === 'landing' ? (
-            <LandingView
-              onOpenDemoMenu={() => navigateToMenu('la-plancha')}
-              onStartMerchant={handleStartMerchant}
-            />
+            <LandingView onStartMerchant={handleStartMerchant} />
           ) : null}
 
           {view === 'merchant' ? (
@@ -322,14 +330,7 @@ export default function App() {
               <MorfiLogo variant={themeMode === 'dark' ? 'light' : 'dark'} size="sm" />
               <span>Menús QR para comidas rápidas, platos típicos y comercios de Mendoza.</span>
             </div>
-            <div className="flex items-center gap-5">
-              <button
-                type="button"
-                onClick={() => navigateToMenu('la-plancha')}
-                className="hover:text-neutral-900 dark:hover:text-white cursor-pointer"
-              >
-                Menú Demo
-              </button>
+            <div className="flex flex-wrap items-center gap-5">
               <button
                 type="button"
                 onClick={() => navigateToAppView('merchant')}
@@ -337,10 +338,31 @@ export default function App() {
               >
                 Panel Local
               </button>
+              <a
+                href={SUPPORT_WHATSAPP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-semibold hover:underline"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>Soporte WhatsApp {SUPPORT_WHATSAPP_DISPLAY}</span>
+              </a>
               <span>Básico $10.000/mes · Pro $20.000/mes</span>
             </div>
           </div>
         </footer>
+
+        {/* Direct WhatsApp Support button (App only, never shown in public QR menu) */}
+        <a
+          href={SUPPORT_WHATSAPP_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Soporte por WhatsApp ${SUPPORT_WHATSAPP_DISPLAY}`}
+          className="fixed bottom-5 right-5 z-30 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-emerald-600 text-white text-xs font-bold shadow-lg hover:bg-emerald-700 transition-colors"
+        >
+          <MessageCircle className="w-4 h-4" />
+          <span>Soporte {SUPPORT_WHATSAPP_DISPLAY}</span>
+        </a>
         <OfflineIndicator />
       </div>
     </ErrorBoundary>

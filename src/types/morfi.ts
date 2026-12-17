@@ -8,6 +8,11 @@ export const BASIC_ANNUAL_RATE_ARS = 100000;
 export const PRO_MONTHLY_RATE_ARS = 20000;
 export const PRO_ANNUAL_RATE_ARS = 200000;
 
+export const FREE_TRIAL_SCANS = 10;
+export const SUPPORT_WHATSAPP_DISPLAY = '261 704-8835';
+export const SUPPORT_WHATSAPP_URL =
+  'https://wa.me/5492617048835?text=Hola%2C%20tengo%20una%20duda%20sobre%20MENU%20QR%20PRO';
+
 export type PlanTier = 'basico' | 'pro';
 export type PlanType = 'mensual' | 'anual';
 export type ThemePreset = 'burger' | 'urbano' | 'fresco' | 'pizza' | 'azul';
@@ -109,6 +114,7 @@ export interface MenuDoc {
   bgStyle?: BgStyle;
   isEnabled: boolean;
   enabledMonths: string[];
+  scanCount?: number;
   categories: string[];
   createdAt?: unknown;
   updatedAt?: unknown;

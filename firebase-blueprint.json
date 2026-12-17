@@ -68,6 +68,10 @@
           "type": "array",
           "description": "YYYY-MM month keys enabled by SuperAdmin (max 24)."
         },
+        "scanCount": {
+          "type": "number",
+          "description": "Cumulative public QR scan count (first 10 scans are free trial)."
+        },
         "categories": {
           "type": "array",
           "description": "Ordered category labels for the merchant menu (max 20)."

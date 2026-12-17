@@ -52,7 +52,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'slug', 'ownerId', 'businessName', 'rubro', 'neighborhood',
           'hours', 'whatsapp', 'tagline', 'coverImage', 'themePreset', 'bgStyle',
-          'isEnabled', 'enabledMonths', 'categories', 'createdAt', 'updatedAt'
+          'isEnabled', 'enabledMonths', 'scanCount', 'categories', 'createdAt', 'updatedAt'
         ]) &&
         isValidSlug(data.slug) &&
         isValidId(data.ownerId) &&
@@ -68,6 +68,7 @@ service cloud.firestore {
         data.isEnabled is bool &&
         data.enabledMonths is list && data.enabledMonths.size() <= 24 &&
         (data.enabledMonths.size() == 0 || data.enabledMonths[0] is string) &&
+        (!('scanCount' in data) || (data.scanCount is int && data.scanCount >= 0 && data.scanCount <= 1000000)) &&
         data.categories is list && data.categories.size() >= 1 && data.categories.size() <= 20 &&
         data.categories[0] is string &&
         data.createdAt is timestamp &&
@@ -203,24 +204,33 @@ service cloud.firestore {
         incoming().updatedAt == request.time && (
           isAdmin() || (
             incoming().ownerId == request.auth.uid &&
-            incoming().enabledMonths.size() <= 1
+            incoming().enabledMonths.size() <= 1 &&
+            (!('scanCount' in incoming()) || incoming().scanCount == 0)
           )
         );
 
-      allow update: if isVerified() &&
-        isValidSlug(menuId) &&
+      allow update: if isValidSlug(menuId) &&
         isValidMenu(incoming()) &&
         incoming().slug == existing().slug &&
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          isAdmin() || (
-            existing().ownerId == request.auth.uid &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'businessName', 'rubro', 'neighborhood', 'hours',
-              'whatsapp', 'tagline', 'coverImage', 'themePreset', 'bgStyle',
-              'categories', 'updatedAt'
-            ])
+          (
+            isVerified() && (
+              isAdmin() || (
+                existing().ownerId == request.auth.uid &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'businessName', 'rubro', 'neighborhood', 'hours',
+                  'whatsapp', 'tagline', 'coverImage', 'themePreset', 'bgStyle',
+                  'categories', 'updatedAt'
+                ])
+              )
+            )
+          ) || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['scanCount', 'updatedAt']) &&
+            incoming().scanCount is int &&
+            incoming().scanCount == (('scanCount' in existing() ? existing().scanCount : 0) + 1) &&
+            incoming().scanCount <= 1000000
           )
         );
 
@@ -286,6 +296,7 @@ service cloud.firestore {
             incoming().paidTotalArs == 0 &&
             incoming().enabledMonths.size() <= 1 &&
             (
+              (incoming().enabledMonths.size() == 0 && incoming().balanceArs == 0) ||
               (
                 (!('planTier' in incoming()) || incoming().planTier == 'basico') &&
                 (

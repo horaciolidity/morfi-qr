@@ -1,19 +1,22 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   query,
+  serverTimestamp,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import {
   ArrowLeft,
   Clock,
+  Lock,
   MapPin,
   MessageCircle,
-  PauseCircle,
   Plus,
   Minus,
   Search,
@@ -22,10 +25,10 @@ import {
   X,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { DEMO_FLAGSHIP_ITEMS, DEMO_FLAGSHIP_MENU } from '../lib/demoData';
 import {
   BgStyle,
   formatArs,
+  FREE_TRIAL_SCANS,
   getCurrentMonthKey,
   HERO_BG_IMAGE,
   MENU_THEME_PRESETS,
@@ -39,9 +42,14 @@ import { MorfiLogo } from './MorfiLogo';
 interface PublicMenuViewProps {
   slug: string;
   onBackHome: () => void;
+  onGoToMerchant?: () => void;
 }
 
-export const PublicMenuView: React.FC<PublicMenuViewProps> = ({ slug, onBackHome }) => {
+export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
+  slug,
+  onBackHome,
+  onGoToMerchant,
+}) => {
   const [menu, setMenu] = useState<MenuDoc | null>(null);
   const [items, setItems] = useState<MenuItemDoc[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,6 +60,11 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({ slug, onBackHome
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [tableCart, setTableCart] = useState<Record<string, number>>({});
   const [showCartDrawer, setShowCartDrawer] = useState(false);
+  const countedSlugRef = useRef<string | null>(null);
+
+  const currentMonthKey = getCurrentMonthKey();
+  const currentMonthIdx = new Date().getMonth();
+  const currentMonthLabel = MONTH_NAMES_FULL[currentMonthIdx];
 
   useEffect(() => {
     let active = true;
@@ -61,6 +74,14 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({ slug, onBackHome
     setSearchTerm('');
 
     async function fetchMenu() {
+      if (!slug) {
+        if (active) {
+          setNotFound(true);
+          setLoading(false);
+        }
+        return;
+      }
+
       const menuPath = `menus/${slug}`;
       let loadedMenu: MenuDoc | null = null;
       try {
@@ -69,18 +90,7 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({ slug, onBackHome
           loadedMenu = snap.data() as MenuDoc;
         }
       } catch (err) {
-        if (slug !== 'la-plancha') {
-          handleFirestoreError(err, OperationType.GET, menuPath);
-        }
-      }
-
-      if (!loadedMenu && slug === 'la-plancha') {
-        if (active) {
-          setMenu(DEMO_FLAGSHIP_MENU);
-          setItems(DEMO_FLAGSHIP_ITEMS);
-          setLoading(false);
-        }
-        return;
+        handleFirestoreError(err, OperationType.GET, menuPath);
       }
 
       if (!loadedMenu) {
@@ -89,6 +99,32 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({ slug, onBackHome
           setLoading(false);
         }
         return;
+      }
+
+      const scansUsed = typeof loadedMenu.scanCount === 'number' ? loadedMenu.scanCount : 0;
+      const isPaidForMonth =
+        loadedMenu.isEnabled &&
+        Array.isArray(loadedMenu.enabledMonths) &&
+        loadedMenu.enabledMonths.includes(currentMonthKey);
+      const isTrialOpen = loadedMenu.isEnabled && scansUsed < FREE_TRIAL_SCANS;
+
+      if (!isPaidForMonth && !isTrialOpen) {
+        if (active) {
+          setMenu(loadedMenu);
+          setItems([]);
+          setLoading(false);
+        }
+        return;
+      }
+
+      if (countedSlugRef.current !== slug) {
+        countedSlugRef.current = slug;
+        updateDoc(doc(db, 'menus', slug), {
+          scanCount: increment(1),
+          updatedAt: serverTimestamp(),
+        }).catch(() => {
+          // ignore offline or transient write errors during public scan
+        });
       }
 
       const itemsPath = `menus/${slug}/items`;
@@ -118,23 +154,17 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({ slug, onBackHome
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [slug, currentMonthKey]);
 
-  const currentMonthKey = getCurrentMonthKey();
-  const currentMonthIdx = new Date().getMonth();
-  const currentMonthLabel = MONTH_NAMES_FULL[currentMonthIdx];
-
-  const isMenuActiveThisMonth = useMemo(() => {
+  const isMenuAccessible = useMemo(() => {
     if (!menu) return false;
-    if (slug === 'la-plancha' && menu.ownerId === 'demo_la_plancha') {
-      return menu.isEnabled;
-    }
-    return (
-      menu.isEnabled &&
-      Array.isArray(menu.enabledMonths) &&
-      menu.enabledMonths.includes(currentMonthKey)
-    );
-  }, [menu, slug, currentMonthKey]);
+    if (!menu.isEnabled) return false;
+    const isPaid =
+      Array.isArray(menu.enabledMonths) && menu.enabledMonths.includes(currentMonthKey);
+    if (isPaid) return true;
+    const scansUsed = typeof menu.scanCount === 'number' ? menu.scanCount : 0;
+    return scansUsed < FREE_TRIAL_SCANS;
+  }, [menu, currentMonthKey]);
 
   const categories = useMemo(() => {
     if (!menu) return ['Todas'];
@@ -220,28 +250,47 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({ slug, onBackHome
     );
   }
 
-  if (!isMenuActiveThisMonth) {
+  if (!isMenuAccessible) {
+    const scansUsed = typeof menu.scanCount === 'number' ? menu.scanCount : 0;
+    const reachedFreeLimit = scansUsed >= FREE_TRIAL_SCANS;
     return (
       <div className="min-h-screen bg-[#F8F7F5] dark:bg-[#12100F] flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white dark:bg-[#1E1B19] border border-neutral-200 dark:border-white/10 rounded-2xl p-8 text-center">
-          <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto mb-4">
-            <PauseCircle className="w-6 h-6" />
+        <div className="max-w-md w-full bg-white dark:bg-[#1E1B19] border border-red-200 dark:border-red-900/50 rounded-2xl p-8 text-center shadow-lg">
+          <div className="w-14 h-14 rounded-2xl bg-red-50 dark:bg-red-950/60 text-[#D62300] dark:text-amber-400 flex items-center justify-center mx-auto mb-5">
+            <Lock className="w-7 h-7" />
           </div>
-          <h1 className="font-display text-2xl font-bold text-neutral-900 dark:text-white mb-2">
+          <p className="text-xs font-bold uppercase tracking-wider text-[#D62300] dark:text-amber-400 mb-1">
+            Bloqueo de renovación de cuota
+          </p>
+          <h1 className="font-display text-2xl font-extrabold text-neutral-900 dark:text-white mb-3">
             {menu.businessName}
           </h1>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400 mb-6">
-            Esta carta digital está pausada para {currentMonthLabel}. Consultá directamente en
-            mostrador o caja.
+          <p className="text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed mb-6">
+            {reachedFreeLimit
+              ? `Este menú QR completó sus ${FREE_TRIAL_SCANS} escaneadas gratis de prueba y requiere elegir un plan para volver a mostrar los precios y platos.`
+              : `Esta carta digital requiere renovación de cuota para ${currentMonthLabel}.`}
           </p>
-          <button
-            type="button"
-            onClick={onBackHome}
-            className="inline-flex items-center gap-2 px-5 py-2.5 border border-neutral-300 dark:border-white/15 text-neutral-800 dark:text-neutral-200 text-sm font-semibold rounded-lg hover:bg-neutral-100 dark:hover:bg-[#2A2522] transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Ir a MENU QR PRO
-          </button>
+          <div className="p-4 rounded-xl bg-neutral-50 dark:bg-[#141211] border border-neutral-200 dark:border-white/10 text-xs text-neutral-600 dark:text-neutral-400 mb-6">
+            ¿Sos el dueño del local? Ingresá a tu panel para elegir tu plan y habilitar el menú al
+            instante.
+          </div>
+          <div className="flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={onGoToMerchant || onBackHome}
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#D62300] text-white text-sm font-bold rounded-xl hover:bg-[#B91C00] transition-colors cursor-pointer"
+            >
+              <span>Elegir plan y reactivar QR</span>
+            </button>
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 border border-neutral-300 dark:border-white/15 text-neutral-700 dark:text-neutral-200 text-xs font-semibold rounded-xl hover:bg-neutral-100 dark:hover:bg-[#2A2522] transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Ir a MENU QR PRO</span>
+            </button>
+          </div>
         </div>
       </div>
     );

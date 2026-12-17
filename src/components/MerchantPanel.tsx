@@ -24,6 +24,7 @@ import {
   ImagePlus,
   Lock,
   LogIn,
+  MessageCircle,
   Palette,
   PauseCircle,
   Pencil,
@@ -47,6 +48,7 @@ import {
   COVER_PRESETS,
   DEFAULT_BILLING_SETTINGS,
   formatArs,
+  FREE_TRIAL_SCANS,
   GALLERY_PRESETS,
   GalleryCategory,
   getCurrentMonthKey,
@@ -65,6 +67,8 @@ import {
   PRO_MONTHLY_RATE_ARS,
   sanitizeSlug,
   SubscriptionDoc,
+  SUPPORT_WHATSAPP_DISPLAY,
+  SUPPORT_WHATSAPP_URL,
   ThemePreset,
 } from '../types/morfi';
 import { MorfiLogo, downloadQrTableCardPng, QrCodeDisplay } from './MorfiLogo';
@@ -276,10 +280,8 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
         return;
       }
 
-      const currentMonth = getCurrentMonthKey();
       const monthlyRate = obTier === 'pro' ? PRO_MONTHLY_RATE_ARS : BASIC_MONTHLY_RATE_ARS;
       const annualRate = obTier === 'pro' ? PRO_ANNUAL_RATE_ARS : BASIC_ANNUAL_RATE_ARS;
-      const initialBalance = -getPlanRateArs(obTier, obPlan);
       const defaultCats = ['Burgers & Lomos', 'Platos Típicos', 'Pizzas & Empanadas', 'Bebidas'];
 
       const batch = writeBatch(db);
@@ -296,7 +298,8 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
         themePreset: obTheme,
         bgStyle: obBgStyle,
         isEnabled: true,
-        enabledMonths: [currentMonth],
+        enabledMonths: [],
+        scanCount: 0,
         categories: defaultCats,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -312,17 +315,17 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
         planType: obPlan,
         monthlyRateArs: monthlyRate,
         annualRateArs: annualRate,
-        balanceArs: initialBalance,
+        balanceArs: 0,
         paidTotalArs: 0,
-        enabledMonths: [currentMonth],
+        enabledMonths: [],
         isEnabled: true,
-        notes: `Alta inicial Plan ${obTier === 'pro' ? 'Pro' : 'Básico'} desde panel de comercio.`,
+        notes: `Prueba gratis de ${FREE_TRIAL_SCANS} escaneadas iniciada (Plan ${obTier === 'pro' ? 'Pro' : 'Básico'}).`,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
 
       await batch.commit();
-      showMsg('ok', '¡Listo! Ya creaste tu local en MENU QR PRO.');
+      showMsg('ok', `¡Listo! Tenés ${FREE_TRIAL_SCANS} escaneadas gratis de prueba en MENU QR PRO.`);
       await loadMerchantData(user.uid);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `menus/${cleanSlug}`);
@@ -833,14 +836,14 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
       <section className="max-w-3xl mx-auto px-6 py-12">
         <div className="mb-8">
           <p className="text-xs font-bold text-[#D62300] dark:text-amber-400 mb-1">
-            Paso rápido · Nuevo local
+            Prueba gratis · {FREE_TRIAL_SCANS} escaneadas sin costo
           </p>
           <h1 className="font-display text-3xl font-extrabold text-neutral-900 dark:text-white">
             Creá tu menú QR en 2 minutos
           </h1>
           <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
-            Poné los datos de tu local, elegí los colores y arrancá a cargar combos, pizzas, lomos
-            o lo que vendas.
+            Empezás con <strong>{FREE_TRIAL_SCANS} escaneadas gratis de prueba</strong>. Cuando las
+            completás, elegís tu plan para seguir mostrando tu carta sin bloqueo.
           </p>
         </div>
 
@@ -1144,6 +1147,10 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
     Array.isArray(menu.enabledMonths) &&
     menu.enabledMonths.includes(currentMonthKey);
 
+  const scansUsed = typeof menu.scanCount === 'number' ? menu.scanCount : 0;
+  const scansRemaining = Math.max(0, FREE_TRIAL_SCANS - scansUsed);
+  const isTrialBlocked = !isActiveCurrentMonth && (!menu.isEnabled || scansRemaining === 0);
+
   const activeTheme =
     MENU_THEME_PRESETS[menu.themePreset || 'burger'] || MENU_THEME_PRESETS.burger;
 
@@ -1181,12 +1188,19 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
               {isActiveCurrentMonth ? (
                 <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-semibold">
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Menú habilitado este mes</span>
+                  <span>Plan activo este mes · Escaneos ilimitados</span>
+                </span>
+              ) : isTrialBlocked ? (
+                <span className="inline-flex items-center gap-1.5 text-red-700 dark:text-red-400 font-semibold">
+                  <Lock className="w-4 h-4" />
+                  <span>QR bloqueado por renovación de cuota</span>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-semibold">
                   <PauseCircle className="w-4 h-4" />
-                  <span>Menú pausado o mes sin habilitar</span>
+                  <span>
+                    Prueba gratis activa · Quedan {scansRemaining} de {FREE_TRIAL_SCANS} escaneadas
+                  </span>
                 </span>
               )}
               <span aria-hidden="true" className="text-neutral-300 dark:text-neutral-700">
@@ -1220,6 +1234,16 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <a
+              href={SUPPORT_WHATSAPP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 border border-emerald-500/50 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 text-xs font-bold rounded-lg hover:bg-emerald-100 dark:hover:bg-emerald-950/50 transition-colors"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>Soporte {SUPPORT_WHATSAPP_DISPLAY}</span>
+            </a>
+
             {!isProPlan ? (
               <button
                 type="button"
@@ -1236,7 +1260,7 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
               className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#009EE3] text-white text-xs font-bold rounded-lg hover:bg-[#0089C7] transition-colors cursor-pointer"
             >
               <CreditCard className="w-3.5 h-3.5" />
-              <span>Pagar con Mercado Pago</span>
+              <span>Elegir plan / Pagar MP</span>
             </button>
             <button
               type="button"
@@ -1247,6 +1271,92 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
               <span>Ver mi menú QR</span>
             </button>
           </div>
+        </div>
+
+        {/* Free 10-Scan Trial Counter / Plan Status Banner */}
+        <div
+          className={`mt-5 p-4 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+            isActiveCurrentMonth
+              ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/50'
+              : isTrialBlocked
+                ? 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800/60'
+                : 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-700/50'
+          }`}
+        >
+          {isActiveCurrentMonth ? (
+            <>
+              <div>
+                <p className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
+                  Suscripción activa · Escaneadas ilimitadas este mes
+                </p>
+                <p className="text-xs text-emerald-800/80 dark:text-emerald-300/80 mt-0.5">
+                  Tus clientes escanean el QR sin restricciones. Escaneos acumulados hasta hoy:{' '}
+                  <strong className="font-mono">{scansUsed}</strong>.
+                </p>
+              </div>
+              <span className="font-mono text-sm font-bold text-emerald-800 dark:text-emerald-300 tabular-nums shrink-0">
+                {scansUsed} escaneos totales
+              </span>
+            </>
+          ) : (
+            <>
+              <div className="flex-1 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p
+                    className={`text-sm font-bold ${
+                      isTrialBlocked
+                        ? 'text-red-900 dark:text-red-200'
+                        : 'text-amber-950 dark:text-amber-200'
+                    }`}
+                  >
+                    {isTrialBlocked
+                      ? 'QR bloqueado: completaste las 10 escaneadas gratis de prueba'
+                      : `Prueba gratis: te quedan ${scansRemaining} de ${FREE_TRIAL_SCANS} escaneadas sin cargo`}
+                  </p>
+                  <span
+                    className={`font-mono text-sm font-extrabold tabular-nums ${
+                      isTrialBlocked
+                        ? 'text-red-700 dark:text-red-300'
+                        : 'text-[#D62300] dark:text-amber-400'
+                    }`}
+                  >
+                    {scansRemaining} / {FREE_TRIAL_SCANS} restantes
+                  </span>
+                </div>
+
+                <div className="w-full h-2.5 rounded-full bg-white/80 dark:bg-black/30 overflow-hidden border border-black/5 dark:border-white/10">
+                  <div
+                    className={`h-full transition-all ${
+                      isTrialBlocked ? 'bg-red-600' : 'bg-[#D62300]'
+                    }`}
+                    style={{
+                      width: `${Math.min(100, Math.round((scansUsed / FREE_TRIAL_SCANS) * 100))}%`,
+                    }}
+                  />
+                </div>
+
+                <p
+                  className={`text-xs ${
+                    isTrialBlocked
+                      ? 'text-red-800 dark:text-red-300'
+                      : 'text-amber-900/80 dark:text-amber-200/80'
+                  }`}
+                >
+                  {isTrialBlocked
+                    ? 'Ahora el QR muestra el aviso de bloqueo por renovación de cuota en lugar de tus platos. Elegí tu plan para reactivarlo.'
+                    : `Usaste ${scansUsed} de ${FREE_TRIAL_SCANS} escaneadas. Al llegar a ${FREE_TRIAL_SCANS}, el QR mostrará un aviso de renovación de cuota hasta que elijas un plan.`}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => openMercadoPagoCheckout()}
+                className="px-4 py-2.5 bg-[#D62300] text-white text-xs font-bold rounded-lg hover:bg-[#B91C00] transition-colors shrink-0 cursor-pointer"
+              >
+                {isTrialBlocked ? 'Elegir plan y desbloquear QR' : 'Elegir plan ahora'}
+              </button>
+            </>
+          )}
         </div>
 
         {/* 12-Month Calendar Bar */}

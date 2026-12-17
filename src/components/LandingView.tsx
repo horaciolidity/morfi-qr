@@ -3,15 +3,18 @@ import {
   ArrowRight,
   Camera,
   Check,
+  MessageCircle,
   Palette,
   QrCode,
   SlidersHorizontal,
   Smartphone,
+  Sparkles,
 } from 'lucide-react';
 import {
   BASIC_ANNUAL_RATE_ARS,
   BASIC_MONTHLY_RATE_ARS,
   formatArs,
+  FREE_TRIAL_SCANS,
   GALLERY_PRESETS,
   GRILL_BG_IMAGE,
   HERO_BG_IMAGE,
@@ -19,30 +22,46 @@ import {
   PlanType,
   PRO_ANNUAL_RATE_ARS,
   PRO_MONTHLY_RATE_ARS,
+  SUPPORT_WHATSAPP_DISPLAY,
+  SUPPORT_WHATSAPP_URL,
 } from '../types/morfi';
-import { DEMO_FLAGSHIP_ITEMS, DEMO_FLAGSHIP_MENU } from '../lib/demoData';
-import { MorfiLogo, QrCodeDisplay } from './MorfiLogo';
+import { MorfiLogo } from './MorfiLogo';
 
 interface LandingViewProps {
-  onOpenDemoMenu: () => void;
   onStartMerchant: (preferredPlan?: PlanType, preferredTier?: PlanTier) => void;
 }
 
-export const LandingView: React.FC<LandingViewProps> = ({
-  onOpenDemoMenu,
-  onStartMerchant,
-}) => {
-  const demoUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/?menu=${DEMO_FLAGSHIP_MENU.slug}`
-      : `/?menu=${DEMO_FLAGSHIP_MENU.slug}`;
+const SHOWCASE_DISHES = [
+  {
+    name: 'Combo Doble Smash Cheddar & Bacon',
+    category: 'Comidas Rápidas',
+    highlight: 'Más vendida',
+    description:
+      'Doble medallón smash a la plancha, doble cheddar fundido, panceta crocante y papas fritas.',
+    priceArs: 12500,
+    imageUrl: GALLERY_PRESETS[0].url,
+  },
+  {
+    name: 'Milanesa a la Napolitana + Fritas',
+    category: 'Platos Típicos',
+    highlight: 'Clásico argentino',
+    description:
+      'Milanesa XL con salsa de tomate casera, jamón, muzzarella gratinada, orégano y papas fritas.',
+    priceArs: 14200,
+    imageUrl: GALLERY_PRESETS[7].url,
+  },
+  {
+    name: 'Tabla de Asado y Parrilla Completa',
+    category: 'Platos Típicos',
+    highlight: 'Parrilla',
+    description:
+      'Cortes a las brasas con chorizo, morcilla, papas rústicas y chimichurri mendocino.',
+    priceArs: 21500,
+    imageUrl: GALLERY_PRESETS[9].url,
+  },
+];
 
-  const heroShowcaseItems = [
-    DEMO_FLAGSHIP_ITEMS[0],
-    DEMO_FLAGSHIP_ITEMS[4] || DEMO_FLAGSHIP_ITEMS[1],
-    DEMO_FLAGSHIP_ITEMS[5] || DEMO_FLAGSHIP_ITEMS[2],
-  ].filter(Boolean);
-
+export const LandingView: React.FC<LandingViewProps> = ({ onStartMerchant }) => {
   return (
     <div>
       {/* Fast-Food & Traditional Argentine Commercial Hero */}
@@ -64,9 +83,9 @@ export const LandingView: React.FC<LandingViewProps> = ({
               Tu menú QR con fotos listas y precios al toque.
             </h1>
             <p className="mt-5 text-base sm:text-lg text-neutral-200 max-w-xl leading-relaxed">
-              Armás la carta de tu local en minutos usando nuestra galería con {GALLERY_PRESETS.length}{' '}
-              fotos de comidas rápidas y platos típicos argentinos, o subí tus propias fotos con
-              Plan Pro. Pagás fácil con Mercado Pago.
+              Arrancá con <strong>{FREE_TRIAL_SCANS} escaneadas gratis de prueba</strong>. Armá tu
+              carta con nuestra galería de {GALLERY_PRESETS.length} fotos de comidas rápidas y
+              platos típicos, o subí tus propias fotos con Plan Pro.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-4">
@@ -75,20 +94,29 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 onClick={() => onStartMerchant('mensual', 'basico')}
                 className="inline-flex items-center gap-2.5 px-6 py-3.5 bg-[#D62300] text-white text-sm font-bold rounded-lg hover:bg-[#B91C00] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <span>Crear mi carta ahora</span>
+                <span>Empezar con {FREE_TRIAL_SCANS} escaneos gratis</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
-              <button
-                type="button"
-                onClick={onOpenDemoMenu}
-                className="inline-flex items-center gap-2 px-5 py-3.5 border border-white/30 text-white text-sm font-semibold rounded-lg hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              <a
+                href={SUPPORT_WHATSAPP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-5 py-3.5 border border-emerald-400/50 bg-emerald-950/40 text-emerald-200 text-sm font-semibold rounded-lg hover:bg-emerald-900/50 transition-colors whitespace-nowrap shrink-0"
               >
-                <QrCode className="w-4 h-4" />
-                <span>Probar menú de ejemplo</span>
-              </button>
+                <MessageCircle className="w-4 h-4" />
+                <span>Consultas WhatsApp {SUPPORT_WHATSAPP_DISPLAY}</span>
+              </a>
             </div>
 
             <div className="mt-10 pt-8 border-t border-white/15 grid grid-cols-3 gap-6 max-w-xl">
+              <div>
+                <p className="font-mono text-xl font-bold tabular-nums text-emerald-400">
+                  {FREE_TRIAL_SCANS} gratis
+                </p>
+                <p className="text-xs text-neutral-300 mt-1">
+                  Escaneadas de prueba sin pagar antes
+                </p>
+              </div>
               <div>
                 <p className="font-mono text-xl font-bold tabular-nums text-amber-400">
                   $ 10.000
@@ -103,43 +131,71 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   Plan Pro/mes (subís tus propias fotos)
                 </p>
               </div>
-              <div>
-                <p className="font-mono text-xl font-bold tabular-nums text-emerald-400">
-                  12 × 10
-                </p>
-                <p className="text-xs text-neutral-300 mt-1">
-                  Pagando 12 meses juntos pagás solo 10
-                </p>
-              </div>
             </div>
           </div>
 
-          {/* Live QR Demo Card */}
+          {/* 10 Free Scans Trial Overview Card */}
           <div className="lg:col-span-5 flex justify-center lg:justify-end">
-            <div className="bg-white dark:bg-[#1E1B19] text-[#181412] dark:text-white rounded-2xl p-6 sm:p-7 max-w-sm w-full border border-neutral-200 dark:border-white/15 shadow-2xl">
+            <div className="bg-white dark:bg-[#1E1B19] text-[#181412] dark:text-white rounded-2xl p-6 sm:p-7 max-w-sm w-full border border-neutral-200 dark:border-white/15 shadow-2xl space-y-5">
               <div className="flex items-center justify-between gap-4 pb-4 border-b border-neutral-100 dark:border-white/10">
                 <MorfiLogo size="sm" />
-                <span className="text-xs font-semibold text-[#D62300] dark:text-amber-400">
-                  Escaneá con tu celu
+                <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                  {FREE_TRIAL_SCANS} escaneos gratis
                 </span>
               </div>
 
-              <div className="py-5 flex flex-col items-center text-center">
-                <QrCodeDisplay url={demoUrl} size={196} />
-                <h2 className="font-display text-xl font-extrabold text-neutral-900 dark:text-white mt-4">
-                  {DEMO_FLAGSHIP_MENU.businessName}
+              <div>
+                <h2 className="font-display text-xl font-extrabold text-neutral-900 dark:text-white">
+                  Probalo sin compromiso en tu local
                 </h2>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-                  {DEMO_FLAGSHIP_MENU.neighborhood}
+                <p className="text-xs text-neutral-600 dark:text-neutral-300 mt-1.5 leading-relaxed">
+                  Creás tu carta QR hoy y tenés un contador visible en tu panel con tus{' '}
+                  <strong>{FREE_TRIAL_SCANS} escaneadas gratuitas</strong>.
                 </p>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-neutral-50 dark:bg-[#141211] border border-neutral-200 dark:border-white/10">
+                  <Sparkles className="w-4 h-4 text-[#D62300] dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold text-neutral-900 dark:text-white">
+                      1. Cargás platos y precios
+                    </p>
+                    <p className="text-neutral-500 dark:text-neutral-400 mt-0.5">
+                      Descargás el cartel QR con el nombre de tu negocio.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-neutral-50 dark:bg-[#141211] border border-neutral-200 dark:border-white/10">
+                  <QrCode className="w-4 h-4 text-[#D62300] dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold text-neutral-900 dark:text-white">
+                      2. {FREE_TRIAL_SCANS} escaneadas gratis de prueba
+                    </p>
+                    <p className="text-neutral-500 dark:text-neutral-400 mt-0.5">
+                      Ves en vivo cuántas te quedan desde tu panel de dueño.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-neutral-50 dark:bg-[#141211] border border-neutral-200 dark:border-white/10">
+                  <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold text-neutral-900 dark:text-white">
+                      3. Elegís plan y seguís sin límites
+                    </p>
+                    <p className="text-neutral-500 dark:text-neutral-400 mt-0.5">
+                      Pagás por Mercado Pago (12 meses pagás solo 10).
+                    </p>
+                  </div>
+                </div>
               </div>
 
               <button
                 type="button"
-                onClick={onOpenDemoMenu}
+                onClick={() => onStartMerchant('mensual', 'basico')}
                 className="w-full py-3 px-4 bg-[#D62300] text-white text-sm font-bold rounded-lg hover:bg-[#B91C00] transition-colors cursor-pointer"
               >
-                Ver menú como cliente
+                Crear mi carta ahora
               </button>
             </div>
           </div>
@@ -147,7 +203,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
       </section>
 
       {/* Fast-Food & Traditional Dishes Showcase */}
-      <section id="demo" className="max-w-6xl mx-auto px-6 py-20">
+      <section className="max-w-6xl mx-auto px-6 py-20">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
           <div className="max-w-2xl">
             <p className="text-xs font-bold text-[#D62300] dark:text-amber-400 mb-2">
@@ -159,18 +215,18 @@ export const LandingView: React.FC<LandingViewProps> = ({
           </div>
           <button
             type="button"
-            onClick={onOpenDemoMenu}
+            onClick={() => onStartMerchant('mensual', 'basico')}
             className="inline-flex items-center gap-2 text-sm font-bold text-[#D62300] dark:text-amber-400 hover:underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <span>Ver toda la carta demo</span>
+            <span>Armar mi carta gratis ({FREE_TRIAL_SCANS} escaneos)</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
-          {heroShowcaseItems.map((dish) => (
+          {SHOWCASE_DISHES.map((dish) => (
             <div
-              key={dish.id}
+              key={dish.name}
               className="bg-white dark:bg-[#1E1B19] border border-neutral-200 dark:border-white/10 rounded-xl overflow-hidden flex flex-col"
             >
               <div className="aspect-[4/3] bg-neutral-100 dark:bg-[#141211] overflow-hidden">
@@ -200,7 +256,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     {formatArs(dish.priceArs)}
                   </span>
                   <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-                    En stock
+                    Foto incluida
                   </span>
                 </div>
               </div>
@@ -287,7 +343,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
         <div className="relative max-w-6xl mx-auto px-6 py-20">
           <div className="max-w-3xl mb-12">
             <p className="text-xs font-bold text-amber-400 mb-2">
-              Planes claros · Pagás con Mercado Pago
+              {FREE_TRIAL_SCANS} escaneadas gratis de prueba · Después elegís tu plan por Mercado Pago
             </p>
             <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-balance">
               Plan Básico con fotos listas o Plan Pro para subir tus propias fotos.
@@ -336,7 +392,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 </li>
                 <li className="flex items-start gap-2.5">
                   <Check className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                  <span>Cartel QR descargable y selector de colores</span>
+                  <span>Cartel QR descargable y escaneos ilimitados al activar</span>
                 </li>
               </ul>
 
@@ -417,6 +473,26 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 </button>
               </div>
             </div>
+          </div>
+
+          <div className="mt-10 p-5 rounded-2xl bg-white/5 border border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-bold text-white">
+                ¿Tenés dudas sobre los planes, las 10 escaneadas gratis o Mercado Pago?
+              </p>
+              <p className="text-xs text-neutral-300 mt-0.5">
+                Escribinos directo por WhatsApp de soporte técnico y comercial.
+              </p>
+            </div>
+            <a
+              href={SUPPORT_WHATSAPP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 transition-colors shrink-0"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span>WhatsApp Soporte · {SUPPORT_WHATSAPP_DISPLAY}</span>
+            </a>
           </div>
         </div>
       </section>

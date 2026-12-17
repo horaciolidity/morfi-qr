@@ -16,7 +16,6 @@ import {
   CalendarCheck,
   CheckCircle2,
   CreditCard,
-  Database,
   DollarSign,
   ExternalLink,
   Mail,
@@ -30,7 +29,6 @@ import {
   X,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { buildDemoSeedBundles } from '../lib/demoData';
 import {
   BASIC_ANNUAL_RATE_ARS,
   BASIC_MONTHLY_RATE_ARS,
@@ -139,52 +137,6 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
   useEffect(() => {
     loadAdminData();
   }, [isSuperAdmin]);
-
-  const handleSeedDemoMerchants = async () => {
-    if (!isSuperAdmin) return;
-    setBusyId('seed');
-    try {
-      const bundles = buildDemoSeedBundles();
-      const batch = writeBatch(db);
-      for (const b of bundles) {
-        batch.set(doc(db, 'menus', b.menu.slug), {
-          ...b.menu,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        batch.set(doc(db, 'subscriptions', b.subscription.merchantId), {
-          ...b.subscription,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        for (const item of b.items) {
-          const itemId = item.id || `item_${Math.random().toString(36).slice(2, 8)}`;
-          batch.set(doc(db, 'menus', b.menu.slug, 'items', itemId), {
-            menuId: b.menu.slug,
-            ownerId: b.menu.ownerId,
-            name: item.name,
-            description: item.description,
-            category: item.category,
-            priceArs: item.priceArs,
-            imageUrl: item.imageUrl,
-            highlight: item.highlight || '',
-            available: item.available,
-            isPublic: true,
-            sortOrder: item.sortOrder,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }
-      await batch.commit();
-      showMsg('ok', 'Se cargaron los 3 comercios mendocinos de demostración.');
-      await loadAdminData();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'seed_demos');
-    } finally {
-      setBusyId(null);
-    }
-  };
 
   const handleSaveMpConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -604,16 +556,6 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
             <CreditCard className="w-4 h-4" />
             <span>Mi Mercado Pago</span>
           </button>
-
-          <button
-            type="button"
-            disabled={busyId === 'seed'}
-            onClick={handleSeedDemoMerchants}
-            className="inline-flex items-center gap-2 px-4 py-2 border border-neutral-300 dark:border-white/15 bg-white dark:bg-[#1E1B19] text-neutral-800 dark:text-neutral-100 text-xs font-semibold rounded-lg hover:bg-neutral-50 dark:hover:bg-[#2A2522] cursor-pointer"
-          >
-            <Database className="w-4 h-4 text-[#D62300] dark:text-amber-400" />
-            <span>{busyId === 'seed' ? 'Cargando...' : 'Cargar 3 comercios demo'}</span>
-          </button>
         </div>
       </div>
 
@@ -880,7 +822,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
             No hay suscriptores para mostrar
           </p>
           <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1">
-            Podés cargar los 3 comercios mendocinos demo arriba para probar toda la gestión por mes.
+            A medida que los comercios creen su carta QR y activen su plan, aparecerán aquí.
           </p>
         </div>
       ) : (
