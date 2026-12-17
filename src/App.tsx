@@ -4,6 +4,7 @@ import { LogOut, Moon, Sun } from 'lucide-react';
 import { auth, logoutUser, signInWithGoogle } from './lib/firebase';
 import { PlanTier, PlanType, SUPERADMIN_EMAIL } from './types/morfi';
 import { MorfiLogo } from './components/MorfiLogo';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LandingView } from './components/LandingView';
 import { PublicMenuView } from './components/PublicMenuView';
@@ -137,6 +138,7 @@ export default function App() {
           slug={activeMenuSlug}
           onBackHome={() => navigateToAppView('landing')}
         />
+        <OfflineIndicator />
       </ErrorBoundary>
     );
   }
@@ -205,6 +207,7 @@ export default function App() {
             </nav>
 
             <div className="flex items-center gap-2.5 shrink-0">
+              <PWAInstallButton />
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -338,6 +341,7 @@ export default function App() {
             </div>
           </div>
         </footer>
+        <OfflineIndicator />
       </div>
     </ErrorBoundary>
   );

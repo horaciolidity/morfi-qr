@@ -578,7 +578,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <p className="text-xs font-semibold text-[#D62300] dark:text-amber-400 mb-1">
-            Consola SuperAdmin · Morfi
+            Consola SuperAdmin · MENU QR PRO
           </p>
           <h1 className="font-display text-3xl font-bold text-neutral-900 dark:text-white">
             Suscriptores, Saldos y Habilitación por Mes
@@ -667,7 +667,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
                 maxLength={80}
                 value={mpConfig.mpAlias}
                 onChange={(e) => setMpConfig({ ...mpConfig, mpAlias: e.target.value })}
-                placeholder="morfi.mendoza.mp"
+                placeholder="menuqrpro.mendoza.mp"
                 className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#141211] text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-white/15 rounded-lg"
               />
             </div>

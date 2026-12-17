@@ -20,35 +20,26 @@ export const MorfiMark: React.FC<MorfiMarkProps> = ({ className = 'w-8 h-8', var
       className={className}
       aria-hidden="true"
     >
-      {/* QR Corner Finder Brackets */}
-      <path
-        d="M5 13V7C5 5.89543 5.89543 5 7 5H13"
-        stroke={frameStroke}
-        strokeWidth="2.8"
-        strokeLinecap="round"
-      />
-      <path
-        d="M27 5H33C34.1046 5 35 5.89543 35 7V13"
-        stroke={frameStroke}
-        strokeWidth="2.8"
-        strokeLinecap="round"
-      />
-      <path
-        d="M35 27V33C35 34.1046 34.1046 35 33 35H27"
-        stroke={frameStroke}
-        strokeWidth="2.8"
-        strokeLinecap="round"
-      />
-      <path
-        d="M13 35H7C5.89543 35 5 34.1046 5 33V27"
-        stroke={frameStroke}
-        strokeWidth="2.8"
-        strokeLinecap="round"
-      />
-      {/* Fast-Food Burger Layers inside QR */}
-      <path d="M11 17.5C11 13.5 15 11 20 11C25 11 29 13.5 29 17.5H11Z" fill={bunColor} />
-      <rect x="10" y="19.5" width="20" height="4" rx="2" fill={pattyColor} />
-      <path d="M11 25.5H29V26.5C29 28.433 27.433 30 25.5 30H14.5C12.567 30 11 28.433 11 26.5V25.5Z" fill={bunColor} />
+      {/* Top-Left QR Finder */}
+      <rect x="4" y="4" width="9" height="9" rx="1.5" stroke={frameStroke} strokeWidth="2.2" />
+      <rect x="7" y="7" width="3" height="3" rx="0.5" fill={frameStroke} />
+      {/* Top-Right QR Finder */}
+      <rect x="27" y="4" width="9" height="9" rx="1.5" stroke={frameStroke} strokeWidth="2.2" />
+      <rect x="30" y="7" width="3" height="3" rx="0.5" fill={frameStroke} />
+      {/* Bottom-Left QR Finder */}
+      <rect x="4" y="27" width="9" height="9" rx="1.5" stroke={frameStroke} strokeWidth="2.2" />
+      <rect x="7" y="30" width="3" height="3" rx="0.5" fill={frameStroke} />
+      {/* Bottom-Right QR Bracket */}
+      <path d="M36 27.5V36H27.5" stroke={frameStroke} strokeWidth="2.4" strokeLinecap="round" />
+
+      {/* Center Gourmet Cloche + Burger Emblem */}
+      <circle cx="20" cy="11.5" r="1.6" fill={pattyColor} />
+      <path d="M12.5 19.5C12.5 15.2 15.7 12.2 20 12.2C24.3 12.2 27.5 15.2 27.5 19.5H12.5Z" fill={pattyColor} />
+      <path d="M14.5 19C14.9 16.5 16.6 14.7 18.8 14C17.4 15.4 16.8 17 16.8 19H14.5Z" fill={bunColor} />
+      <rect x="11" y="19.5" width="18" height="1.8" rx="0.9" fill={pattyColor} />
+      <rect x="11.8" y="22.4" width="16.4" height="3.4" rx="1.7" fill={pattyColor} />
+      <path d="M18.2 22.4H21.8L20 25L18.2 22.4Z" fill={bunColor} />
+      <path d="M12.5 27H27.5V27.8C27.5 29.567 26.067 31 24.3 31H15.7C13.933 31 12.5 29.567 12.5 27.8V27Z" fill={bunColor} />
     </svg>
   );
 };
@@ -66,14 +57,16 @@ export const MorfiLogo: React.FC<MorfiLogoProps> = ({ variant = 'auto', size = '
         ? 'text-[#181412]'
         : 'text-[#181412] dark:text-white';
   const sizeClasses =
-    size === 'sm' ? 'text-lg' : size === 'lg' ? 'text-2xl' : 'text-xl';
+    size === 'sm' ? 'text-base' : size === 'lg' ? 'text-2xl' : 'text-lg sm:text-xl';
   const markSize =
     size === 'sm' ? 'w-6 h-6' : size === 'lg' ? 'w-9 h-9' : 'w-7 h-7';
 
   return (
     <span className={`inline-flex items-center gap-2 whitespace-nowrap shrink-0 select-none ${textColor}`}>
       <MorfiMark className={markSize} variant={variant} />
-      <span className={`font-display font-extrabold tracking-tight ${sizeClasses}`}>Morfi</span>
+      <span className={`font-display font-extrabold tracking-tight ${sizeClasses}`}>
+        MENU QR <span className="text-[#D62300] dark:text-amber-400">PRO</span>
+      </span>
     </span>
   );
 };
@@ -168,7 +161,7 @@ export async function downloadQrTableCardPng(opts: {
   ctx.fillStyle = '#F59E0B';
   ctx.font = 'bold 46px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('Morfi', canvas.width / 2, 108);
+  ctx.fillText('MENU QR PRO', canvas.width / 2, 108);
 
   ctx.fillStyle = '#D4D4D8';
   ctx.font = '600 22px system-ui, sans-serif';
@@ -202,10 +195,10 @@ export async function downloadQrTableCardPng(opts: {
 
   ctx.fillStyle = '#A1A1AA';
   ctx.font = '600 22px monospace';
-  ctx.fillText(`morfi · /?menu=${opts.slug}`, canvas.width / 2, 1155);
+  ctx.fillText(`menuqrpro · /?menu=${opts.slug}`, canvas.width / 2, 1155);
 
   const link = document.createElement('a');
-  link.download = `qr-morfi-${opts.slug}.png`;
+  link.download = `qr-menuqrpro-${opts.slug}.png`;
   link.href = canvas.toDataURL('image/png');
   link.click();
 }

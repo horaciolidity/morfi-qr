@@ -322,7 +322,7 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
       });
 
       await batch.commit();
-      showMsg('ok', '¡Listo! Ya creaste tu local en Morfi.');
+      showMsg('ok', '¡Listo! Ya creaste tu local en MENU QR PRO.');
       await loadMerchantData(user.uid);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `menus/${cleanSlug}`);
@@ -1053,7 +1053,7 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
                     {formatArs(BASIC_MONTHLY_RATE_ARS)}/mes · {formatArs(BASIC_ANNUAL_RATE_ARS)}/año
                   </p>
                   <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-                    Usa las {GALLERY_PRESETS.length} fotos pre-cargadas de Morfi
+                    Usa las {GALLERY_PRESETS.length} fotos pre-cargadas de MENU QR PRO
                   </p>
                 </button>
 
@@ -1979,7 +1979,7 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
 
           <div className="lg:col-span-5 bg-white dark:bg-[#1E1B19] border border-neutral-200 dark:border-white/10 rounded-2xl p-6 sm:p-8 space-y-5 h-fit">
             <h2 className="font-display text-xl font-bold text-neutral-900 dark:text-white">
-              Tu suscripción Morfi
+              Tu suscripción MENU QR PRO
             </h2>
             <div className="p-4 bg-neutral-50 dark:bg-[#141211] border border-neutral-200 dark:border-white/10 rounded-xl space-y-2 text-sm">
               <div className="flex justify-between">

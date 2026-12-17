@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#181310" />
+  <!-- Top-Left QR Finder -->
+  <rect x="68" y="68" width="96" height="96" rx="8" stroke="#FFFFFF" stroke-width="22" />
+  <rect x="102" y="102" width="28" height="28" rx="4" fill="#FFFFFF" />
+  <!-- Top-Right QR Finder -->
+  <rect x="348" y="68" width="96" height="96" rx="8" stroke="#FFFFFF" stroke-width="22" />
+  <rect x="382" y="102" width="28" height="28" rx="4" fill="#FFFFFF" />
+  <!-- Bottom-Left QR Finder -->
+  <rect x="68" y="348" width="96" height="96" rx="8" stroke="#FFFFFF" stroke-width="22" />
+  <rect x="102" y="382" width="28" height="28" rx="4" fill="#FFFFFF" />
+  <!-- Bottom-Right QR Bracket -->
+  <path d="M444 352V444H352" stroke="#FFFFFF" stroke-width="24" stroke-linecap="square" />
+
+  <!-- Center Gourmet Cloche + Burger -->
+  <circle cx="256" cy="148" r="18" fill="#D62300" />
+  <path d="M168 242C168 192 207 156 256 156C305 156 344 192 344 242H168Z" fill="#D62300" />
+  <path d="M190 236C194 206 214 184 240 176C222 192 214 212 214 236H190Z" fill="#F59E0B" />
+  <rect x="150" y="242" width="212" height="18" rx="9" fill="#D62300" />
+  <!-- Patty + Cheddar Triangle -->
+  <rect x="158" y="274" width="196" height="36" rx="18" fill="#D62300" />
+  <path d="M236 274H276L256 304L236 274Z" fill="#F59E0B" />
+  <!-- Bottom Bun -->
+  <path d="M168 324H344V332C344 354.091 326.091 372 304 372H208C185.909 372 168 354.091 168 332V324Z" fill="#F59E0B" />
+</svg>

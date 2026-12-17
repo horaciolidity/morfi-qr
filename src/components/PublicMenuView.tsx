@@ -213,7 +213,7 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({ slug, onBackHome
             className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#181412] dark:bg-white text-white dark:text-[#181412] text-sm font-semibold rounded-lg hover:bg-neutral-800 dark:hover:bg-neutral-200 transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
-            Volver a Morfi
+            Volver a MENU QR PRO
           </button>
         </div>
       </div>
@@ -240,7 +240,7 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({ slug, onBackHome
             className="inline-flex items-center gap-2 px-5 py-2.5 border border-neutral-300 dark:border-white/15 text-neutral-800 dark:text-neutral-200 text-sm font-semibold rounded-lg hover:bg-neutral-100 dark:hover:bg-[#2A2522] transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
-            Ir a Morfi
+            Ir a MENU QR PRO
           </button>
         </div>
       </div>
@@ -298,7 +298,7 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({ slug, onBackHome
               className="inline-flex items-center gap-2 text-xs font-semibold text-white/85 hover:text-white transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Morfi</span>
+              <span>MENU QR PRO</span>
             </button>
             {menu.whatsapp ? (
               <a
@@ -625,7 +625,7 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({ slug, onBackHome
         }`}
       >
         <MorfiLogo variant={isDarkSurface ? 'light' : 'dark'} size="sm" />
-        <p>Carta digital armada con Morfi · Mendoza, Argentina</p>
+        <p>Carta digital armada con MENU QR PRO · Mendoza, Argentina</p>
       </footer>
     </div>
   );

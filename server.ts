@@ -57,17 +57,17 @@ async function startServer() {
       const planType = body.planType === 'anual' ? 'anual' : 'mensual';
       const slug = typeof body.slug === 'string' ? body.slug.replace(/[^a-z0-9-]/g, '').slice(0, 64) : 'local';
       const businessName =
-        typeof body.businessName === 'string' ? body.businessName.trim().slice(0, 80) : 'Comercio Morfi';
+        typeof body.businessName === 'string' ? body.businessName.trim().slice(0, 80) : 'Comercio MENU QR PRO';
       const payerEmail = typeof body.payerEmail === 'string' ? body.payerEmail.trim().slice(0, 160) : '';
 
       const rates = {
         basico: {
-          mensual: { amount: 10000, title: 'Morfi Plan Básico · Suscripción Mensual' },
-          anual: { amount: 100000, title: 'Morfi Plan Básico · Pack 12 Meses (pagás 10)' },
+          mensual: { amount: 10000, title: 'MENU QR PRO Plan Básico · Suscripción Mensual' },
+          anual: { amount: 100000, title: 'MENU QR PRO Plan Básico · Pack 12 Meses (pagás 10)' },
         },
         pro: {
-          mensual: { amount: 20000, title: 'Morfi Plan Pro (Fotos Propias) · Suscripción Mensual' },
-          anual: { amount: 200000, title: 'Morfi Plan Pro (Fotos Propias) · Pack 12 Meses (pagás 10)' },
+          mensual: { amount: 20000, title: 'MENU QR PRO Plan Pro (Fotos Propias) · Suscripción Mensual' },
+          anual: { amount: 200000, title: 'MENU QR PRO Plan Pro (Fotos Propias) · Pack 12 Meses (pagás 10)' },
         },
       } as const;
       const plan = rates[planTier][planType];
@@ -91,7 +91,7 @@ async function startServer() {
         body: JSON.stringify({
           items: [
             {
-              id: `morfi-${planTier}-${planType}`,
+              id: `menuqrpro-${planTier}-${planType}`,
               title: `${plan.title} — ${businessName}`,
               quantity: 1,
               currency_id: 'ARS',
@@ -99,7 +99,7 @@ async function startServer() {
             },
           ],
           payer: payerEmail ? { email: payerEmail } : undefined,
-          external_reference: `morfi|${slug}|${planTier}|${planType}`,
+          external_reference: `menuqrpro|${slug}|${planTier}|${planType}`,
           back_urls: {
             success: `${baseUrl}/?mp_status=approved`,
             pending: `${baseUrl}/?mp_status=pending`,
@@ -193,7 +193,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Morfi servidor activo en http://0.0.0.0:${PORT}`);
+    console.log(`MENU QR PRO servidor activo en http://0.0.0.0:${PORT}`);
   });
 }
 

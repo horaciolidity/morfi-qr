@@ -50,7 +50,7 @@ export class ErrorBoundary extends React.Component<
               className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#D62300] text-white text-sm font-semibold rounded-lg hover:bg-[#B91C00] transition-colors cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
-              Recargar Morfi
+              Recargar MENU QR PRO
             </button>
           </div>
         </div>

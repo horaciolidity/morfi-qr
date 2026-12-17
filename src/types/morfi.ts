@@ -174,7 +174,7 @@ export interface BillingSettingsDoc {
 }
 
 export const DEFAULT_BILLING_SETTINGS: BillingSettingsDoc = {
-  mpOwnerName: 'Horacio Ortiz · Morfi',
+  mpOwnerName: 'Horacio Ortiz · MENU QR PRO',
   mpAlias: '',
   mpCvu: '',
   mpLinkBasicMonthly: '',

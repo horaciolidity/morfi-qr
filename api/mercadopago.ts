@@ -2,12 +2,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 const PLAN_CONFIG = {
   basico: {
-    mensual: { amount: 10000, title: 'Morfi Plan Básico · Suscripción Mensual' },
-    anual: { amount: 100000, title: 'Morfi Plan Básico · Pack 12 Meses (pagás 10)' },
+    mensual: { amount: 10000, title: 'MENU QR PRO Plan Básico · Suscripción Mensual' },
+    anual: { amount: 100000, title: 'MENU QR PRO Plan Básico · Pack 12 Meses (pagás 10)' },
   },
   pro: {
-    mensual: { amount: 20000, title: 'Morfi Plan Pro (Fotos Propias) · Suscripción Mensual' },
-    anual: { amount: 200000, title: 'Morfi Plan Pro (Fotos Propias) · Pack 12 Meses (pagás 10)' },
+    mensual: { amount: 20000, title: 'MENU QR PRO Plan Pro (Fotos Propias) · Suscripción Mensual' },
+    anual: { amount: 200000, title: 'MENU QR PRO Plan Pro (Fotos Propias) · Pack 12 Meses (pagás 10)' },
   },
 } as const;
 
@@ -57,10 +57,10 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
     const planType = body.planType === 'anual' ? 'anual' : 'mensual';
     const slug = typeof body.slug === 'string' ? body.slug.replace(/[^a-z0-9-]/g, '').slice(0, 64) : 'local';
     const businessName =
-      typeof body.businessName === 'string' ? body.businessName.trim().slice(0, 80) : 'Comercio Morfi';
+      typeof body.businessName === 'string' ? body.businessName.trim().slice(0, 80) : 'Comercio MENU QR PRO';
     const payerEmail = typeof body.payerEmail === 'string' ? body.payerEmail.trim().slice(0, 160) : '';
     const originHeader = req.headers.origin || req.headers.referer;
-    let baseUrl = process.env.APP_URL || 'https://morfi-qr.vercel.app';
+    let baseUrl = process.env.APP_URL || 'https://menuqrpro.vercel.app';
     if (typeof originHeader === 'string') {
       try {
         baseUrl = new URL(originHeader).origin;
@@ -79,7 +79,7 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       body: JSON.stringify({
         items: [
           {
-            id: `morfi-${planTier}-${planType}`,
+            id: `menuqrpro-${planTier}-${planType}`,
             title: `${plan.title} — ${businessName}`,
             quantity: 1,
             currency_id: 'ARS',
@@ -87,7 +87,7 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
           },
         ],
         payer: payerEmail ? { email: payerEmail } : undefined,
-        external_reference: `morfi|${slug}|${planTier}|${planType}`,
+        external_reference: `menuqrpro|${slug}|${planTier}|${planType}`,
         back_urls: {
           success: `${baseUrl}/?mp_status=approved`,
           pending: `${baseUrl}/?mp_status=pending`,
