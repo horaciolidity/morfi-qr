@@ -1,0 +1,403 @@
+{
+  "entities": {
+    "Menu": {
+      "title": "Menu",
+      "description": "Public storefront and digital menu configuration for a merchant (zero PII).",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "URL-safe merchant identifier used in QR codes."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the merchant owner."
+        },
+        "businessName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "rubro": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 50
+        },
+        "neighborhood": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "hours": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "whatsapp": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "coverImage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "themePreset": {
+          "type": "string",
+          "maxLength": 32,
+          "enum": ["burger", "urbano", "fresco", "pizza", "azul"]
+        },
+        "bgStyle": {
+          "type": "string",
+          "maxLength": 32,
+          "enum": ["claro", "oscuro", "foto", "trama"]
+        },
+        "isEnabled": {
+          "type": "boolean"
+        },
+        "enabledMonths": {
+          "type": "array",
+          "description": "YYYY-MM month keys enabled by SuperAdmin (max 24)."
+        },
+        "categories": {
+          "type": "array",
+          "description": "Ordered category labels for the merchant menu (max 20)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "slug",
+        "ownerId",
+        "businessName",
+        "rubro",
+        "neighborhood",
+        "hours",
+        "isEnabled",
+        "enabledMonths",
+        "categories",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "Individual dish, drink, or product inside a merchant QR menu.",
+      "type": "object",
+      "properties": {
+        "menuId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "priceArs": {
+          "type": "number"
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "highlight": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "menuId",
+        "ownerId",
+        "name",
+        "description",
+        "category",
+        "priceArs",
+        "imageUrl",
+        "available",
+        "isPublic",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Private billing, contact email, balance, and month-by-month activation state for a merchant.",
+      "type": "object",
+      "properties": {
+        "merchantId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "businessName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "planTier": {
+          "type": "string",
+          "enum": ["basico", "pro"]
+        },
+        "planType": {
+          "type": "string",
+          "enum": ["mensual", "anual"]
+        },
+        "monthlyRateArs": {
+          "type": "number"
+        },
+        "annualRateArs": {
+          "type": "number"
+        },
+        "balanceArs": {
+          "type": "number"
+        },
+        "paidTotalArs": {
+          "type": "number"
+        },
+        "enabledMonths": {
+          "type": "array",
+          "description": "YYYY-MM month keys manually enabled for this subscriber (max 24)."
+        },
+        "isEnabled": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "merchantId",
+        "ownerId",
+        "ownerEmail",
+        "ownerName",
+        "businessName",
+        "planType",
+        "monthlyRateArs",
+        "annualRateArs",
+        "balanceArs",
+        "paidTotalArs",
+        "enabledMonths",
+        "isEnabled",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Subscription ledger movement (monthly charge, annual pack, payment, or adjustment).",
+      "type": "object",
+      "properties": {
+        "merchantId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "amountArs": {
+          "type": "number"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["cargo_mensual", "cargo_anual", "pago_recibido", "ajuste"]
+        },
+        "monthKey": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pendiente", "acreditado"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "merchantId",
+        "ownerId",
+        "amountArs",
+        "type",
+        "monthKey",
+        "note",
+        "status",
+        "createdAt"
+      ]
+    },
+    "BillingSettings": {
+      "title": "BillingSettings",
+      "description": "Public Mercado Pago destination info (Alias, CVU, payment links) configured by SuperAdmin.",
+      "type": "object",
+      "properties": {
+        "mpOwnerName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "mpAlias": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "mpCvu": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "mpLinkBasicMonthly": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "mpLinkBasicAnnual": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "mpLinkProMonthly": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "mpLinkProAnnual": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "mpOwnerName",
+        "mpAlias",
+        "mpCvu",
+        "mpLinkBasicMonthly",
+        "mpLinkBasicAnnual",
+        "mpLinkProMonthly",
+        "mpLinkProAnnual",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/menus/{menuId}": {
+      "schema": {
+        "$ref": "#/entities/Menu"
+      },
+      "description": "Public storefront and menu configuration for each merchant."
+    },
+    "/menus/{menuId}/items/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/MenuItem"
+      },
+      "description": "Menu items belonging to a specific merchant."
+    },
+    "/subscriptions/{merchantId}": {
+      "schema": {
+        "$ref": "#/entities/Subscription"
+      },
+      "description": "Private subscriber billing, email, balance, and month-by-month activation state."
+    },
+    "/subscriptions/{merchantId}/payments/{paymentId}": {
+      "schema": {
+        "$ref": "#/entities/PaymentRecord"
+      },
+      "description": "Ledger of charges and payments for a merchant subscription."
+    },
+    "/payment_notices/{noticeId}": {
+      "schema": {
+        "$ref": "#/entities/PaymentRecord"
+      },
+      "description": "Top-level payment notifications submitted by merchants for SuperAdmin approval."
+    },
+    "/app_settings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/BillingSettings"
+      },
+      "description": "Public billing / Mercado Pago destination configuration managed by SuperAdmin."
+    }
+  }
+}

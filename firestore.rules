@@ -1,0 +1,398 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Primitive Helpers
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlug(slug) {
+      return slug is string && slug.size() >= 3 && slug.size() <= 64 && slug.matches('^[a-z0-9\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'horaciowalterortiz@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // =========================================================================
+    // Validation Blueprints
+    // =========================================================================
+    function isValidMenu(data) {
+      return data.keys().hasAll([
+          'slug', 'ownerId', 'businessName', 'rubro', 'neighborhood',
+          'hours', 'isEnabled', 'enabledMonths', 'categories', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'slug', 'ownerId', 'businessName', 'rubro', 'neighborhood',
+          'hours', 'whatsapp', 'tagline', 'coverImage', 'themePreset', 'bgStyle',
+          'isEnabled', 'enabledMonths', 'categories', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidSlug(data.slug) &&
+        isValidId(data.ownerId) &&
+        data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 80 &&
+        data.rubro is string && data.rubro.size() >= 2 && data.rubro.size() <= 50 &&
+        data.neighborhood is string && data.neighborhood.size() >= 2 && data.neighborhood.size() <= 100 &&
+        data.hours is string && data.hours.size() >= 2 && data.hours.size() <= 80 &&
+        (!('whatsapp' in data) || (data.whatsapp is string && data.whatsapp.size() <= 32)) &&
+        (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 140)) &&
+        (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500)) &&
+        (!('themePreset' in data) || (data.themePreset is string && data.themePreset in ['burger', 'urbano', 'fresco', 'pizza', 'azul'])) &&
+        (!('bgStyle' in data) || (data.bgStyle is string && data.bgStyle in ['claro', 'oscuro', 'foto', 'trama'])) &&
+        data.isEnabled is bool &&
+        data.enabledMonths is list && data.enabledMonths.size() <= 24 &&
+        (data.enabledMonths.size() == 0 || data.enabledMonths[0] is string) &&
+        data.categories is list && data.categories.size() >= 1 && data.categories.size() <= 20 &&
+        data.categories[0] is string &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMenuItem(data) {
+      return data.keys().hasAll([
+          'menuId', 'ownerId', 'name', 'description', 'category',
+          'priceArs', 'imageUrl', 'available', 'isPublic', 'sortOrder',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'menuId', 'ownerId', 'name', 'description', 'category',
+          'priceArs', 'imageUrl', 'highlight', 'available', 'isPublic',
+          'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidSlug(data.menuId) &&
+        isValidId(data.ownerId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.description is string && data.description.size() <= 280 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 50 &&
+        data.priceArs is number && data.priceArs >= 0 && data.priceArs <= 100000000 &&
+        data.imageUrl is string && data.imageUrl.size() <= 500 &&
+        (!('highlight' in data) || (data.highlight is string && data.highlight.size() <= 60)) &&
+        data.available is bool &&
+        data.isPublic is bool &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSubscription(data) {
+      return data.keys().hasAll([
+          'merchantId', 'ownerId', 'ownerEmail', 'ownerName', 'businessName',
+          'planType', 'monthlyRateArs', 'annualRateArs', 'balanceArs',
+          'paidTotalArs', 'enabledMonths', 'isEnabled', 'notes',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'merchantId', 'ownerId', 'ownerEmail', 'ownerName', 'businessName',
+          'planTier', 'planType', 'monthlyRateArs', 'annualRateArs', 'balanceArs',
+          'paidTotalArs', 'enabledMonths', 'isEnabled', 'notes',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidSlug(data.merchantId) &&
+        isValidId(data.ownerId) &&
+        data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 160 &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+        data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 80 &&
+        (!('planTier' in data) || (data.planTier is string && data.planTier in ['basico', 'pro'])) &&
+        data.planType in ['mensual', 'anual'] &&
+        (
+          (
+            (!('planTier' in data) || data.planTier == 'basico') &&
+            data.monthlyRateArs is number && data.monthlyRateArs == 10000 &&
+            data.annualRateArs is number && data.annualRateArs == 100000
+          ) || (
+            ('planTier' in data && data.planTier == 'pro') &&
+            data.monthlyRateArs is number && data.monthlyRateArs == 20000 &&
+            data.annualRateArs is number && data.annualRateArs == 200000
+          )
+        ) &&
+        data.balanceArs is number && data.balanceArs >= -10000000 && data.balanceArs <= 10000000 &&
+        data.paidTotalArs is number && data.paidTotalArs >= 0 && data.paidTotalArs <= 100000000 &&
+        data.enabledMonths is list && data.enabledMonths.size() <= 24 &&
+        (data.enabledMonths.size() == 0 || data.enabledMonths[0] is string) &&
+        data.isEnabled is bool &&
+        data.notes is string && data.notes.size() <= 400 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBillingSettings(data) {
+      return data.keys().hasAll([
+          'mpOwnerName', 'mpAlias', 'mpCvu',
+          'mpLinkBasicMonthly', 'mpLinkBasicAnnual',
+          'mpLinkProMonthly', 'mpLinkProAnnual',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'mpOwnerName', 'mpAlias', 'mpCvu',
+          'mpLinkBasicMonthly', 'mpLinkBasicAnnual',
+          'mpLinkProMonthly', 'mpLinkProAnnual',
+          'updatedAt'
+        ]) &&
+        data.mpOwnerName is string && data.mpOwnerName.size() <= 100 &&
+        data.mpAlias is string && data.mpAlias.size() <= 80 &&
+        data.mpCvu is string && data.mpCvu.size() <= 40 &&
+        data.mpLinkBasicMonthly is string && data.mpLinkBasicMonthly.size() <= 300 &&
+        data.mpLinkBasicAnnual is string && data.mpLinkBasicAnnual.size() <= 300 &&
+        data.mpLinkProMonthly is string && data.mpLinkProMonthly.size() <= 300 &&
+        data.mpLinkProAnnual is string && data.mpLinkProAnnual.size() <= 300 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.keys().hasAll([
+          'merchantId', 'ownerId', 'amountArs', 'type', 'monthKey',
+          'note', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'merchantId', 'ownerId', 'amountArs', 'type', 'monthKey',
+          'note', 'status', 'createdAt'
+        ]) &&
+        isValidSlug(data.merchantId) &&
+        isValidId(data.ownerId) &&
+        data.amountArs is number && data.amountArs >= -10000000 && data.amountArs <= 10000000 &&
+        data.type in ['cargo_mensual', 'cargo_anual', 'pago_recibido', 'ajuste'] &&
+        data.monthKey is string && data.monthKey.size() <= 16 &&
+        data.note is string && data.note.size() <= 200 &&
+        data.status in ['pendiente', 'acreditado'] &&
+        data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collections
+    // =========================================================================
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    match /menus/{menuId} {
+      allow get: if isValidSlug(menuId);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidSlug(menuId) &&
+        isValidMenu(incoming()) &&
+        incoming().slug == menuId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            incoming().ownerId == request.auth.uid &&
+            incoming().enabledMonths.size() <= 1
+          )
+        );
+
+      allow update: if isVerified() &&
+        isValidSlug(menuId) &&
+        isValidMenu(incoming()) &&
+        incoming().slug == existing().slug &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'businessName', 'rubro', 'neighborhood', 'hours',
+              'whatsapp', 'tagline', 'coverImage', 'themePreset', 'bgStyle',
+              'categories', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin();
+
+      match /items/{itemId} {
+        allow get: if isValidSlug(menuId) && isValidId(itemId);
+        allow list: if resource.data.isPublic == true || isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+
+        allow create: if isVerified() &&
+          isValidSlug(menuId) &&
+          isValidId(itemId) &&
+          isValidMenuItem(incoming()) &&
+          incoming().menuId == menuId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              incoming().ownerId == request.auth.uid &&
+              get(/databases/$(database)/documents/menus/$(menuId)).data.ownerId == request.auth.uid
+            )
+          );
+
+        allow update: if isVerified() &&
+          isValidSlug(menuId) &&
+          isValidId(itemId) &&
+          isValidMenuItem(incoming()) &&
+          incoming().menuId == existing().menuId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              existing().ownerId == request.auth.uid &&
+              get(/databases/$(database)/documents/menus/$(menuId)).data.ownerId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'description', 'category', 'priceArs',
+                'imageUrl', 'highlight', 'available', 'isPublic',
+                'sortOrder', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified() && isValidSlug(menuId) && isValidId(itemId) && (
+          isAdmin() || existing().ownerId == request.auth.uid
+        );
+      }
+    }
+
+    match /subscriptions/{merchantId} {
+      allow get: if isValidSlug(merchantId) && (
+        isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidSlug(merchantId) &&
+        isValidSubscription(incoming()) &&
+        incoming().merchantId == merchantId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            incoming().ownerId == request.auth.uid &&
+            incoming().ownerEmail == request.auth.token.email &&
+            incoming().paidTotalArs == 0 &&
+            incoming().enabledMonths.size() <= 1 &&
+            (
+              (
+                (!('planTier' in incoming()) || incoming().planTier == 'basico') &&
+                (
+                  (incoming().planType == 'mensual' && incoming().balanceArs == -10000) ||
+                  (incoming().planType == 'anual' && incoming().balanceArs == -100000)
+                )
+              ) || (
+                ('planTier' in incoming() && incoming().planTier == 'pro') &&
+                (
+                  (incoming().planType == 'mensual' && incoming().balanceArs == -20000) ||
+                  (incoming().planType == 'anual' && incoming().balanceArs == -200000)
+                )
+              )
+            )
+          )
+        );
+
+      allow update: if isVerified() &&
+        isValidSlug(merchantId) &&
+        isValidSubscription(incoming()) &&
+        incoming().merchantId == existing().merchantId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'businessName', 'planType', 'planTier', 'monthlyRateArs', 'annualRateArs', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin();
+
+      match /payments/{paymentId} {
+        allow get: if isValidSlug(merchantId) && isValidId(paymentId) && (
+          isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid)
+        );
+        allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+
+        allow create: if isVerified() &&
+          isValidSlug(merchantId) &&
+          isValidId(paymentId) &&
+          isValidPaymentRecord(incoming()) &&
+          incoming().merchantId == merchantId &&
+          incoming().createdAt == request.time && (
+            isAdmin() || (
+              incoming().ownerId == request.auth.uid &&
+              incoming().status == 'pendiente' &&
+              incoming().type == 'pago_recibido' &&
+              get(/databases/$(database)/documents/subscriptions/$(merchantId)).data.ownerId == request.auth.uid
+            )
+          );
+
+        allow update: if isVerified() &&
+          isValidSlug(merchantId) &&
+          isValidId(paymentId) &&
+          isValidPaymentRecord(incoming()) &&
+          incoming().merchantId == existing().merchantId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          isAdmin();
+
+        allow delete: if isAdmin();
+      }
+    }
+
+    match /payment_notices/{noticeId} {
+      allow get: if isValidId(noticeId) && (
+        isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(noticeId) &&
+        isValidPaymentRecord(incoming()) &&
+        incoming().createdAt == request.time && (
+          isAdmin() || (
+            incoming().ownerId == request.auth.uid &&
+            incoming().status == 'pendiente' &&
+            incoming().type == 'pago_recibido' &&
+            get(/databases/$(database)/documents/subscriptions/$(incoming().merchantId)).data.ownerId == request.auth.uid
+          )
+        );
+
+      allow update: if isVerified() &&
+        isValidId(noticeId) &&
+        isValidPaymentRecord(incoming()) &&
+        incoming().merchantId == existing().merchantId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin();
+
+      allow delete: if isAdmin();
+    }
+
+    match /app_settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'billing';
+      allow list: if false;
+
+      allow create, update: if isAdmin() &&
+        isValidId(settingId) &&
+        settingId == 'billing' &&
+        isValidBillingSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+  }
+}

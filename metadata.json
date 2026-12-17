@@ -1,0 +1,6 @@
+{
+  "name": "Cepa — Cartas QR de Mendoza",
+  "description": "Plataforma multicomercio mendocina para armar tu carta digital con fotos, precios al instante y código QR escaneable en cada mesa.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
