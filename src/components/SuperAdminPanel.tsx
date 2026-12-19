@@ -20,17 +20,21 @@ import {
   DollarSign,
   ExternalLink,
   Mail,
+  Megaphone,
   PauseCircle,
+  Printer,
   Save,
   Search,
   Settings,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Users,
   Wallet,
   X,
   XCircle,
 } from 'lucide-react';
+import { PromoFlyerKit } from './PromoFlyerKit';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   BASIC_ANNUAL_RATE_ARS,
@@ -49,6 +53,7 @@ import {
   PRO_MONTHLY_RATE_ARS,
   SubscriptionDoc,
   SUPERADMIN_EMAIL,
+  SystemAnnouncementDoc,
 } from '../types/morfi';
 
 interface SuperAdminPanelProps {
@@ -86,6 +91,19 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
 
   // Delete Merchant Account Modal
   const [deleteTarget, setDeleteTarget] = useState<SubscriptionDoc | null>(null);
+
+  // System Broadcast Composer
+  const [showBroadcast, setShowBroadcast] = useState(false);
+  const [savingBroadcast, setSavingBroadcast] = useState(false);
+  const [activeBroadcast, setActiveBroadcast] = useState<SystemAnnouncementDoc | null>(null);
+  const [bcTitle, setBcTitle] = useState('Actualización del sistema');
+  const [bcMessage, setBcMessage] = useState('');
+  const [bcAudience, setBcAudience] = useState<'all' | 'selected'>('all');
+  const [bcTargetUids, setBcTargetUids] = useState<string[]>([]);
+  const [bcShowRefresh, setBcShowRefresh] = useState(true);
+
+  // Commercial Flyers Kit
+  const [showFlyers, setShowFlyers] = useState(false);
 
   const isSuperAdmin =
     Boolean(user?.emailVerified) && user?.email?.toLowerCase() === SUPERADMIN_EMAIL.toLowerCase();
@@ -140,6 +158,17 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
       } catch {
         // Not configured yet
       }
+
+      try {
+        const bcSnap = await getDoc(doc(db, 'system_announcements', 'active'));
+        if (bcSnap.exists()) {
+          setActiveBroadcast(bcSnap.data() as SystemAnnouncementDoc);
+        } else {
+          setActiveBroadcast(null);
+        }
+      } catch {
+        // No active announcement yet
+      }
     } finally {
       setLoading(false);
     }
@@ -182,6 +211,74 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
       handleFirestoreError(err, OperationType.WRITE, 'app_settings/billing');
     } finally {
       setSavingMp(false);
+    }
+  };
+
+  const toggleBroadcastTarget = (uid: string) => {
+    setBcTargetUids((prev) =>
+      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid].slice(0, 100),
+    );
+  };
+
+  const handlePublishBroadcast = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSuperAdmin) return;
+    const cleanTitle = bcTitle.trim().slice(0, 100);
+    const cleanMsg = bcMessage.trim().slice(0, 600);
+    if (!cleanTitle || !cleanMsg) {
+      showMsg('err', 'Completá el título y el mensaje del aviso.');
+      return;
+    }
+    if (bcAudience === 'selected' && bcTargetUids.length === 0) {
+      showMsg('err', 'Seleccioná al menos un usuario para enviar el aviso.');
+      return;
+    }
+
+    setSavingBroadcast(true);
+    try {
+      const payload: SystemAnnouncementDoc = {
+        broadcastId: `bc_${Date.now()}`,
+        title: cleanTitle,
+        message: cleanMsg,
+        audience: bcAudience,
+        targetOwnerIds: bcAudience === 'selected' ? bcTargetUids.slice(0, 100) : [],
+        active: true,
+        showRefreshButton: bcShowRefresh,
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(doc(db, 'system_announcements', 'active'), payload);
+      setActiveBroadcast(payload);
+      setBcMessage('');
+      setShowBroadcast(false);
+      showMsg(
+        'ok',
+        bcAudience === 'all'
+          ? 'Aviso masivo enviado. Le aparecerá una vez a cada usuario.'
+          : `Aviso enviado a ${bcTargetUids.length} usuario${bcTargetUids.length === 1 ? '' : 's'} seleccionado${bcTargetUids.length === 1 ? '' : 's'}.`,
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'system_announcements/active');
+    } finally {
+      setSavingBroadcast(false);
+    }
+  };
+
+  const handleDeactivateBroadcast = async () => {
+    if (!isSuperAdmin || !activeBroadcast) return;
+    setSavingBroadcast(true);
+    try {
+      const updated: SystemAnnouncementDoc = {
+        ...activeBroadcast,
+        active: false,
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(doc(db, 'system_announcements', 'active'), updated);
+      setActiveBroadcast(updated);
+      showMsg('ok', 'Aviso global desactivado.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, 'system_announcements/active');
+    } finally {
+      setSavingBroadcast(false);
     }
   };
 
@@ -643,6 +740,24 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
 
           <button
             type="button"
+            onClick={() => setShowFlyers((v) => !v)}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-[#181412] dark:bg-amber-400 text-white dark:text-[#181412] text-xs font-bold rounded-lg hover:opacity-90 cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Flyers</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowBroadcast((v) => !v)}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-[#D62300] text-white text-xs font-bold rounded-lg hover:bg-[#B91C00] cursor-pointer"
+          >
+            <Megaphone className="w-4 h-4" />
+            <span>Enviar aviso</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowMpConfig((v) => !v)}
             className="inline-flex items-center gap-2 px-4 py-2 bg-[#009EE3] text-white text-xs font-bold rounded-lg hover:bg-[#0088C7] cursor-pointer"
           >
@@ -651,6 +766,206 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ user, onPrevie
           </button>
         </div>
       </div>
+
+      {/* Printable & Social Flyer Kit */}
+      {showFlyers ? <PromoFlyerKit onClose={() => setShowFlyers(false)} /> : null}
+
+      {/* SuperAdmin Broadcast Message Composer */}
+      {showBroadcast ? (
+        <form
+          onSubmit={handlePublishBroadcast}
+          className="bg-white dark:bg-[#1E1B19] border border-[#D62300]/35 rounded-2xl p-6 space-y-5"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-neutral-200 dark:border-white/10">
+            <div>
+              <h2 className="font-display text-lg font-bold text-neutral-900 dark:text-white flex items-center gap-2">
+                <Megaphone className="w-4 h-4 text-[#D62300] dark:text-amber-400" />
+                <span>Enviar mensaje o aviso de actualización</span>
+              </h2>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+                Aparece como un popup único dentro de la app (nunca interrumpe el menú QR público).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowBroadcast(false)}
+              className="self-start sm:self-center p-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {activeBroadcast?.active ? (
+            <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div>
+                <p className="font-bold text-amber-950 dark:text-amber-200">
+                  Aviso activo actual: {activeBroadcast.title}
+                </p>
+                <p className="text-amber-900/80 dark:text-amber-300/80 mt-0.5">
+                  {activeBroadcast.message}
+                  {' · '}
+                  {activeBroadcast.audience === 'all'
+                    ? 'Todos los usuarios'
+                    : `${activeBroadcast.targetOwnerIds.length} seleccionados`}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingBroadcast}
+                onClick={handleDeactivateBroadcast}
+                className="px-3 py-1.5 border border-amber-400 dark:border-amber-700 text-amber-900 dark:text-amber-200 font-semibold rounded-lg hover:bg-amber-100 dark:hover:bg-amber-950/60 shrink-0 cursor-pointer"
+              >
+                Desactivar actual
+              </button>
+            </div>
+          ) : null}
+
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
+                Título del aviso
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={100}
+                value={bcTitle}
+                onChange={(e) => setBcTitle(e.target.value)}
+                placeholder="Actualización del sistema"
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141211] text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-white/15 rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
+                Destinatarios
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBcAudience('all')}
+                  className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-bold rounded-lg border cursor-pointer ${
+                    bcAudience === 'all'
+                      ? 'bg-[#181412] dark:bg-white text-white dark:text-[#181412] border-transparent'
+                      : 'border-neutral-300 dark:border-white/15 text-neutral-700 dark:text-neutral-300'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Todos ({subscribers.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBcAudience('selected')}
+                  className={`flex-1 py-2 px-3 text-xs font-bold rounded-lg border cursor-pointer ${
+                    bcAudience === 'selected'
+                      ? 'bg-[#D62300] text-white border-transparent'
+                      : 'border-neutral-300 dark:border-white/15 text-neutral-700 dark:text-neutral-300'
+                  }`}
+                >
+                  Elegir usuarios ({bcTargetUids.length})
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
+              Mensaje
+            </label>
+            <textarea
+              required
+              rows={3}
+              maxLength={600}
+              value={bcMessage}
+              onChange={(e) => setBcMessage(e.target.value)}
+              placeholder="Ej: Actualizamos MENU QR PRO con mejoras de velocidad. Tocá Refrescar sitio para aplicar la nueva versión."
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-[#141211] text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-white/15 rounded-lg"
+            />
+          </div>
+
+          {bcAudience === 'selected' ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-neutral-700 dark:text-neutral-300">
+                  Marcá los comercios que van a ver el popup:
+                </span>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBcTargetUids(Array.from(new Set(subscribers.map((s) => s.ownerId))).slice(0, 100))
+                    }
+                    className="text-[#D62300] dark:text-amber-400 font-semibold hover:underline cursor-pointer"
+                  >
+                    Marcar todos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBcTargetUids([])}
+                    className="text-neutral-500 hover:underline cursor-pointer"
+                  >
+                    Limpiar
+                  </button>
+                </div>
+              </div>
+              <div className="max-h-48 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl bg-neutral-50 dark:bg-[#141211] border border-neutral-200 dark:border-white/10">
+                {subscribers.map((sub) => {
+                  const checked = bcTargetUids.includes(sub.ownerId);
+                  return (
+                    <label
+                      key={sub.merchantId}
+                      className="flex items-center gap-2.5 text-xs p-2 rounded-lg hover:bg-neutral-100 dark:hover:bg-white/5 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleBroadcastTarget(sub.ownerId)}
+                        className="accent-[#D62300]"
+                      />
+                      <span className="min-w-0">
+                        <span className="font-bold text-neutral-900 dark:text-white block truncate">
+                          {sub.businessName}
+                        </span>
+                        <span className="text-neutral-500 dark:text-neutral-400 truncate block">
+                          {sub.ownerEmail}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-neutral-700 dark:text-neutral-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={bcShowRefresh}
+              onChange={(e) => setBcShowRefresh(e.target.checked)}
+              className="accent-[#D62300]"
+            />
+            <span>Mostrar botón "Refrescar sitio" en el popup</span>
+          </label>
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowBroadcast(false)}
+              className="px-4 py-2 text-xs font-semibold border border-neutral-300 dark:border-white/15 text-neutral-700 dark:text-neutral-200 rounded-lg cursor-pointer"
+            >
+              Cerrar
+            </button>
+            <button
+              type="submit"
+              disabled={savingBroadcast}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#D62300] text-white text-xs font-bold rounded-lg hover:bg-[#B91C00] cursor-pointer"
+            >
+              <Megaphone className="w-3.5 h-3.5" />
+              <span>{savingBroadcast ? 'Enviando...' : 'Enviar aviso ahora'}</span>
+            </button>
+          </div>
+        </form>
+      ) : null}
 
       {/* Mercado Pago Billing Config Drawer */}
       {showMpConfig ? (

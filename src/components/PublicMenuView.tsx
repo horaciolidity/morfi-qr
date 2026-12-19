@@ -19,6 +19,7 @@ import {
   MessageCircle,
   Plus,
   Minus,
+  RefreshCw,
   Search,
   ShoppingBag,
   UtensilsCrossed,
@@ -45,6 +46,71 @@ interface PublicMenuViewProps {
   onGoToMerchant?: () => void;
 }
 
+const PAID_MENU_CACHE_TTL_MS = 5 * 60 * 1000;
+const PAID_SCAN_THROTTLE_MS = 24 * 60 * 60 * 1000;
+
+interface CachedPublicMenuPayload {
+  savedAt: number;
+  monthKey: string;
+  menu: MenuDoc;
+  items: MenuItemDoc[];
+}
+
+function readCachedPaidMenu(slug: string, currentMonthKey: string): CachedPublicMenuPayload | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`menuqrpro_cache_${slug}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedPublicMenuPayload;
+    if (!parsed?.menu || !Array.isArray(parsed?.items)) return null;
+    if (parsed.monthKey !== currentMonthKey) return null;
+    if (Date.now() - (parsed.savedAt || 0) > PAID_MENU_CACHE_TTL_MS) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedPaidMenu(slug: string, currentMonthKey: string, menu: MenuDoc, items: MenuItemDoc[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    const payload: CachedPublicMenuPayload = {
+      savedAt: Date.now(),
+      monthKey: currentMonthKey,
+      menu,
+      items,
+    };
+    window.localStorage.setItem(`menuqrpro_cache_${slug}`, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function shouldCountTrialScan(slug: string, currentMonthKey: string): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const key = `menuqrpro_trial_scan_${slug}_${currentMonthKey}`;
+    if (window.sessionStorage.getItem(key) === '1') return false;
+    window.sessionStorage.setItem(key, '1');
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function shouldCountPaidScan(slug: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const key = `menuqrpro_paid_scan_${slug}`;
+    const last = Number(window.localStorage.getItem(key) || '0');
+    if (last > 0 && Date.now() - last < PAID_SCAN_THROTTLE_MS) return false;
+    window.localStorage.setItem(key, String(Date.now()));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
   slug,
   onBackHome,
@@ -60,6 +126,8 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [tableCart, setTableCart] = useState<Record<string, number>>({});
   const [showCartDrawer, setShowCartDrawer] = useState(false);
+  const [servedFromCache, setServedFromCache] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const countedSlugRef = useRef<string | null>(null);
 
   const currentMonthKey = getCurrentMonthKey();
@@ -68,10 +136,13 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    const forceRefresh = reloadNonce > 0;
     setNotFound(false);
-    setSelectedCategory('Todas');
-    setSearchTerm('');
+    setServedFromCache(false);
+    if (!forceRefresh) {
+      setSelectedCategory('Todas');
+      setSearchTerm('');
+    }
 
     async function fetchMenu() {
       if (!slug) {
@@ -81,6 +152,21 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
         }
         return;
       }
+
+      if (!forceRefresh) {
+        const cached = readCachedPaidMenu(slug, currentMonthKey);
+        if (cached) {
+          if (active) {
+            setMenu(cached.menu);
+            setItems(cached.items);
+            setServedFromCache(true);
+            setLoading(false);
+          }
+          return;
+        }
+      }
+
+      setLoading(true);
 
       const menuPath = `menus/${slug}`;
       let loadedMenu: MenuDoc | null = null;
@@ -118,13 +204,18 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
       }
 
       if (countedSlugRef.current !== slug) {
+        const shouldWrite = isPaidForMonth
+          ? shouldCountPaidScan(slug)
+          : shouldCountTrialScan(slug, currentMonthKey);
         countedSlugRef.current = slug;
-        updateDoc(doc(db, 'menus', slug), {
-          scanCount: increment(1),
-          updatedAt: serverTimestamp(),
-        }).catch(() => {
-          // ignore offline or transient write errors during public scan
-        });
+        if (shouldWrite) {
+          updateDoc(doc(db, 'menus', slug), {
+            scanCount: increment(1),
+            updatedAt: serverTimestamp(),
+          }).catch(() => {
+            // ignore offline or transient write errors during public scan
+          });
+        }
       }
 
       const itemsPath = `menus/${slug}/items`;
@@ -143,9 +234,14 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
         handleFirestoreError(err, OperationType.LIST, itemsPath);
       }
 
+      if (isPaidForMonth) {
+        writeCachedPaidMenu(slug, currentMonthKey, loadedMenu, loadedItems);
+      }
+
       if (active) {
         setMenu(loadedMenu);
         setItems(loadedItems);
+        setServedFromCache(false);
         setLoading(false);
       }
     }
@@ -154,7 +250,7 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
     return () => {
       active = false;
     };
-  }, [slug, currentMonthKey]);
+  }, [slug, currentMonthKey, reloadNonce]);
 
   const isMenuAccessible = useMemo(() => {
     if (!menu) return false;
@@ -335,6 +431,8 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
           src={menu.coverImage || HERO_BG_IMAGE}
           alt={menu.businessName}
           referrerPolicy="no-referrer"
+          fetchPriority="high"
+          decoding="async"
           className="absolute inset-0 w-full h-full object-cover opacity-55"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#181412] via-[#181412]/70 to-[#181412]/40" />
@@ -478,6 +576,8 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
                         src={item.imageUrl}
                         alt={item.name}
                         referrerPolicy="no-referrer"
+                        loading="lazy"
+                        decoding="async"
                         onError={() =>
                           setBrokenImages((prev) => ({
                             ...prev,
@@ -674,7 +774,19 @@ export const PublicMenuView: React.FC<PublicMenuViewProps> = ({
         }`}
       >
         <MorfiLogo variant={isDarkSurface ? 'light' : 'dark'} size="sm" />
-        <p>Carta digital armada con MENU QR PRO · Mendoza, Argentina</p>
+        <div className="flex flex-wrap items-center justify-center gap-4">
+          {servedFromCache ? (
+            <button
+              type="button"
+              onClick={() => setReloadNonce((n) => n + 1)}
+              className="inline-flex items-center gap-1.5 font-semibold underline underline-offset-4 hover:opacity-80 cursor-pointer"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>Actualizar precios</span>
+            </button>
+          ) : null}
+          <p>Carta digital armada con MENU QR PRO · Mendoza, Argentina</p>
+        </div>
       </footer>
     </div>
   );

@@ -181,6 +181,26 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidSystemAnnouncement(data) {
+      return data.keys().hasAll([
+          'broadcastId', 'title', 'message', 'audience',
+          'targetOwnerIds', 'active', 'showRefreshButton', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'broadcastId', 'title', 'message', 'audience',
+          'targetOwnerIds', 'active', 'showRefreshButton', 'updatedAt'
+        ]) &&
+        isValidId(data.broadcastId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 600 &&
+        data.audience is string && data.audience in ['all', 'selected'] &&
+        data.targetOwnerIds is list && data.targetOwnerIds.size() <= 100 &&
+        (data.targetOwnerIds.size() == 0 || data.targetOwnerIds[0] is string) &&
+        data.active is bool &&
+        data.showRefreshButton is bool &&
+        data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // Collections
     // =========================================================================
@@ -447,6 +467,19 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
 
       allow delete: if false;
+    }
+
+    match /system_announcements/{announcementId} {
+      allow get: if isSignedIn() && isValidId(announcementId) && announcementId == 'active';
+      allow list: if false;
+
+      allow create, update: if isAdmin() &&
+        isValidId(announcementId) &&
+        announcementId == 'active' &&
+        isValidSystemAnnouncement(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(announcementId) && announcementId == 'active';
     }
   }
 }

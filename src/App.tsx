@@ -1,21 +1,35 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { LogOut, MessageCircle, Moon, Sun } from 'lucide-react';
-import { auth, logoutUser, signInWithGoogle } from './lib/firebase';
 import {
+  collection,
+  doc,
+  getCountFromServer,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  where,
+} from 'firebase/firestore';
+import { LogOut, Megaphone, MessageCircle, Moon, RefreshCw, Sun, X } from 'lucide-react';
+import { auth, db, logoutUser, signInWithGoogle } from './lib/firebase';
+import {
+  getCurrentMonthKey,
+  MenuDoc,
   MercadoPagoReturnInfo,
   PlanTier,
   PlanType,
+  SubscriptionDoc,
   SUPERADMIN_EMAIL,
   SUPPORT_WHATSAPP_DISPLAY,
   SUPPORT_WHATSAPP_URL,
+  SystemAnnouncementDoc,
 } from './types/morfi';
 import { MorfiLogo } from './components/MorfiLogo';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { LandingView } from './components/LandingView';
+import { LandingView, LoggedInMerchantSummary } from './components/LandingView';
 import { PublicMenuView } from './components/PublicMenuView';
-import { MerchantPanel } from './components/MerchantPanel';
+import { MerchantPanel, MerchantTab } from './components/MerchantPanel';
 import { SuperAdminPanel } from './components/SuperAdminPanel';
 
 type AppView = 'landing' | 'menu' | 'merchant' | 'superadmin';
@@ -67,6 +81,11 @@ export default function App() {
   const [activeMenuSlug, setActiveMenuSlug] = useState<string>(initialMenu || '');
   const [preferredPlan, setPreferredPlan] = useState<PlanType>('mensual');
   const [preferredTier, setPreferredTier] = useState<PlanTier>('basico');
+  const [merchantInitialTab, setMerchantInitialTab] = useState<MerchantTab>('menu');
+  const [merchantSummary, setMerchantSummary] = useState<LoggedInMerchantSummary | null>(null);
+  const summaryCacheRef = useRef<{ uid: string; fetchedAt: number } | null>(null);
+  const [broadcastPopup, setBroadcastPopup] = useState<SystemAnnouncementDoc | null>(null);
+  const checkedBroadcastUidRef = useRef<string | null>(null);
   const [themeMode, setThemeMode] = useState<ThemeMode>(readInitialTheme);
 
   useEffect(() => {
@@ -108,6 +127,126 @@ export default function App() {
     });
     return unsubscribe;
   }, []);
+
+  useEffect(() => {
+    if (!authReady || !user) {
+      setMerchantSummary(null);
+      summaryCacheRef.current = null;
+      return;
+    }
+    if (view !== 'landing') return;
+    if (
+      summaryCacheRef.current &&
+      summaryCacheRef.current.uid === user.uid &&
+      Date.now() - summaryCacheRef.current.fetchedAt < 60_000
+    ) {
+      return;
+    }
+
+    let active = true;
+    (async () => {
+      try {
+        const menusQ = query(collection(db, 'menus'), where('ownerId', '==', user.uid), limit(1));
+        const menusSnap = await getDocs(menusQ);
+        if (!active) return;
+        if (menusSnap.empty) {
+          setMerchantSummary(null);
+          summaryCacheRef.current = { uid: user.uid, fetchedAt: Date.now() };
+          return;
+        }
+        const m = menusSnap.docs[0].data() as MenuDoc;
+        const [subSnap, countSnap] = await Promise.all([
+          getDoc(doc(db, 'subscriptions', m.slug)).catch(() => null),
+          getCountFromServer(
+            query(collection(db, 'menus', m.slug, 'items'), where('ownerId', '==', user.uid)),
+          ).catch(() => null),
+        ]);
+        if (!active) return;
+        const sub = subSnap?.exists() ? (subSnap.data() as SubscriptionDoc) : null;
+        const currentMonthKey = getCurrentMonthKey();
+        const isActiveCurrentMonth =
+          Boolean(m.isEnabled) &&
+          Array.isArray(m.enabledMonths) &&
+          m.enabledMonths.includes(currentMonthKey);
+
+        setMerchantSummary({
+          slug: m.slug,
+          businessName: m.businessName,
+          itemsCount: countSnap ? countSnap.data().count : 0,
+          scansUsed: typeof m.scanCount === 'number' ? m.scanCount : 0,
+          isActiveCurrentMonth,
+          isEnabled: Boolean(m.isEnabled),
+          isProPlan: (sub?.planTier || 'basico') === 'pro',
+          enabledMonths: Array.isArray(m.enabledMonths) ? m.enabledMonths : [],
+        });
+        summaryCacheRef.current = { uid: user.uid, fetchedAt: Date.now() };
+      } catch {
+        // leave summary untouched on transient offline/network errors
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [authReady, user, view]);
+
+  useEffect(() => {
+    if (!authReady || !user) {
+      setBroadcastPopup(null);
+      checkedBroadcastUidRef.current = null;
+      return;
+    }
+    if (view === 'menu') return;
+    if (checkedBroadcastUidRef.current === user.uid) return;
+    checkedBroadcastUidRef.current = user.uid;
+
+    let active = true;
+    (async () => {
+      try {
+        const snap = await getDoc(doc(db, 'system_announcements', 'active'));
+        if (!active || !snap.exists()) return;
+        const ann = snap.data() as SystemAnnouncementDoc;
+        if (!ann.active || !ann.broadcastId) return;
+        const targeted =
+          ann.audience === 'all' ||
+          (Array.isArray(ann.targetOwnerIds) && ann.targetOwnerIds.includes(user.uid));
+        if (!targeted) return;
+        let dismissedId: string | null = null;
+        try {
+          dismissedId = window.localStorage.getItem('menuqrpro_dismissed_broadcast');
+        } catch {
+          // ignore storage errors
+        }
+        if (dismissedId === ann.broadcastId) return;
+        setBroadcastPopup(ann);
+      } catch {
+        // ignore absent/offline announcement read
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [authReady, user, view]);
+
+  const dismissBroadcast = (reloadPage: boolean) => {
+    if (broadcastPopup?.broadcastId) {
+      try {
+        window.localStorage.setItem('menuqrpro_dismissed_broadcast', broadcastPopup.broadcastId);
+        if (reloadPage) {
+          Object.keys(window.localStorage)
+            .filter((k) => k.startsWith('menuqrpro_cache_'))
+            .forEach((k) => window.localStorage.removeItem(k));
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    setBroadcastPopup(null);
+    if (reloadPage && typeof window !== 'undefined') {
+      window.location.reload();
+    }
+  };
 
   useEffect(() => {
     const onPopState = () => {
@@ -154,6 +293,7 @@ export default function App() {
   ) => {
     setPreferredPlan(plan);
     setPreferredTier(tier);
+    setMerchantInitialTab('menu');
     if (!user) {
       try {
         await signInWithGoogle();
@@ -161,6 +301,11 @@ export default function App() {
         // user closed popup
       }
     }
+    navigateToAppView('merchant');
+  };
+
+  const handleOpenMerchantTab = (tab: MerchantTab) => {
+    setMerchantInitialTab(tab);
     navigateToAppView('merchant');
   };
 
@@ -340,7 +485,13 @@ export default function App() {
 
         <main className="flex-1">
           {view === 'landing' ? (
-            <LandingView onStartMerchant={handleStartMerchant} />
+            <LandingView
+              user={user}
+              merchantSummary={merchantSummary}
+              onStartMerchant={handleStartMerchant}
+              onOpenMerchantTab={handleOpenMerchantTab}
+              onPreviewMenu={navigateToMenu}
+            />
           ) : null}
 
           {view === 'merchant' ? (
@@ -349,6 +500,7 @@ export default function App() {
               authReady={authReady}
               preferredPlan={preferredPlan}
               preferredTier={preferredTier}
+              initialTab={merchantInitialTab}
               mpReturnInfo={mpReturnInfo}
               onClearMpReturn={() => setMpReturnInfo(null)}
               onPreviewMenu={navigateToMenu}
@@ -399,6 +551,69 @@ export default function App() {
           <MessageCircle className="w-4 h-4" />
           <span>Soporte {SUPPORT_WHATSAPP_DISPLAY}</span>
         </a>
+        {/* One-time SuperAdmin Broadcast / Update Popup (App only, never on public QR menu) */}
+        {broadcastPopup ? (
+          <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="broadcast-title"
+              className="bg-white dark:bg-[#1E1B19] border border-neutral-200 dark:border-white/15 w-full max-w-md rounded-2xl p-6 sm:p-7 shadow-2xl space-y-5"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-red-50 dark:bg-[#D62300]/20 text-[#D62300] dark:text-amber-400 flex items-center justify-center shrink-0">
+                    <Megaphone className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-[#D62300] dark:text-amber-400">
+                      Aviso de MENU QR PRO
+                    </p>
+                    <h2
+                      id="broadcast-title"
+                      className="font-display text-xl font-extrabold text-neutral-900 dark:text-white leading-snug"
+                    >
+                      {broadcastPopup.title}
+                    </h2>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Cerrar aviso"
+                  onClick={() => dismissBroadcast(false)}
+                  className="p-1.5 text-neutral-400 hover:text-neutral-700 dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <p className="text-sm text-neutral-700 dark:text-neutral-200 leading-relaxed whitespace-pre-line">
+                {broadcastPopup.message}
+              </p>
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-neutral-100 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => dismissBroadcast(false)}
+                  className="px-4 py-2.5 border border-neutral-300 dark:border-white/15 text-neutral-700 dark:text-neutral-200 text-xs font-semibold rounded-lg hover:bg-neutral-50 dark:hover:bg-[#2A2522] cursor-pointer"
+                >
+                  Cerrar
+                </button>
+                {broadcastPopup.showRefreshButton ? (
+                  <button
+                    type="button"
+                    onClick={() => dismissBroadcast(true)}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#D62300] text-white text-xs font-bold rounded-lg hover:bg-[#B91C00] transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    <span>Refrescar sitio</span>
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         <OfflineIndicator />
       </div>
     </ErrorBoundary>

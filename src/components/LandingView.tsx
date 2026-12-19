@@ -1,10 +1,16 @@
 import React from 'react';
+import { User } from 'firebase/auth';
 import {
   ArrowRight,
+  CalendarClock,
   Camera,
   Check,
+  CheckCircle2,
+  ExternalLink,
+  Lock,
   MessageCircle,
   Palette,
+  PauseCircle,
   QrCode,
   SlidersHorizontal,
   Smartphone,
@@ -16,6 +22,7 @@ import {
   formatArs,
   FREE_TRIAL_SCANS,
   GALLERY_PRESETS,
+  getNextPaymentInfo,
   GRILL_BG_IMAGE,
   HERO_BG_IMAGE,
   PlanTier,
@@ -26,9 +33,25 @@ import {
   SUPPORT_WHATSAPP_URL,
 } from '../types/morfi';
 import { MorfiLogo } from './MorfiLogo';
+import { GuideTabTarget, InteractiveGuideHub } from './InteractiveGuideHub';
+
+export interface LoggedInMerchantSummary {
+  slug: string;
+  businessName: string;
+  itemsCount: number;
+  scansUsed: number;
+  isActiveCurrentMonth: boolean;
+  isEnabled: boolean;
+  isProPlan: boolean;
+  enabledMonths?: string[];
+}
 
 interface LandingViewProps {
+  user?: User | null;
+  merchantSummary?: LoggedInMerchantSummary | null;
   onStartMerchant: (preferredPlan?: PlanType, preferredTier?: PlanTier) => void;
+  onOpenMerchantTab?: (tab: GuideTabTarget | 'guia') => void;
+  onPreviewMenu?: (slug: string) => void;
 }
 
 const SHOWCASE_DISHES = [
@@ -61,9 +84,197 @@ const SHOWCASE_DISHES = [
   },
 ];
 
-export const LandingView: React.FC<LandingViewProps> = ({ onStartMerchant }) => {
+export const LandingView: React.FC<LandingViewProps> = ({
+  user,
+  merchantSummary,
+  onStartMerchant,
+  onOpenMerchantTab,
+  onPreviewMenu,
+}) => {
+  const firstName = user?.displayName?.split(' ')[0] || '';
+  const scansUsed = merchantSummary?.scansUsed ?? 0;
+  const scansRemaining = Math.max(0, FREE_TRIAL_SCANS - scansUsed);
+  const isTrialBlocked =
+    Boolean(merchantSummary) &&
+    !merchantSummary!.isActiveCurrentMonth &&
+    (!merchantSummary!.isEnabled || scansRemaining === 0);
+  const nextPayment = merchantSummary ? getNextPaymentInfo(merchantSummary.enabledMonths) : null;
+
   return (
     <div>
+      {user ? (
+        <section className="max-w-6xl mx-auto px-6 pt-10 pb-16 space-y-6">
+          {/* Top Payment Countdown Alert Strip for Logged-in Merchants */}
+          {nextPayment ? (
+            <div
+              className={`px-5 py-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                nextPayment.urgency === 'ok'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/60 text-emerald-950 dark:text-emerald-100'
+                  : nextPayment.urgency === 'warn'
+                    ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/60 text-amber-950 dark:text-amber-100'
+                    : 'bg-red-50 dark:bg-red-950/45 border-red-300 dark:border-red-800/70 text-red-950 dark:text-red-100'
+              }`}
+            >
+              <div className="flex items-start sm:items-center gap-3.5">
+                <CalendarClock
+                  className={`w-5 h-5 shrink-0 mt-0.5 sm:mt-0 ${
+                    nextPayment.urgency === 'ok'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : nextPayment.urgency === 'warn'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-red-600 dark:text-red-400'
+                  }`}
+                />
+                <div>
+                  <p className="text-sm font-extrabold">
+                    {nextPayment.urgency === 'expired'
+                      ? 'Cuota vencida · Renová tu plan para habilitar el QR'
+                      : nextPayment.daysLeft === 1
+                        ? 'Vence mañana · Falta 1 día para el próximo pago'
+                        : `Faltan ${nextPayment.daysLeft} días para el próximo pago`}
+                  </p>
+                  <p className="text-xs opacity-85 mt-0.5 font-mono tabular-nums">
+                    {nextPayment.urgency === 'expired'
+                      ? 'Sin mes activo.'
+                      : `Próximo pago: ${nextPayment.dueDateLabel}`}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="font-mono text-lg font-extrabold tabular-nums">
+                  {nextPayment.urgency === 'expired' ? '0 días' : `${nextPayment.daysLeft} d`}
+                </span>
+                {nextPayment.urgency !== 'ok' ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenMerchantTab?.('negocio')}
+                    className={`px-4 py-2 text-xs font-bold text-white rounded-lg cursor-pointer ${
+                      nextPayment.urgency === 'warn'
+                        ? 'bg-amber-600 hover:bg-amber-700'
+                        : 'bg-[#D62300] hover:bg-[#B91C00]'
+                    }`}
+                  >
+                    Renovar
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {/* Logged-in Home Welcome Banner */}
+          <div className="bg-[#181412] text-white rounded-2xl p-6 sm:p-8 lg:p-10 relative overflow-hidden">
+            <img
+              src={HERO_BG_IMAGE}
+              alt="Mostrador gastronómico"
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover opacity-25"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#181412] via-[#181412]/90 to-[#181412]/65" />
+
+            <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              <div className="max-w-2xl">
+                <p className="text-xs font-semibold text-amber-400">
+                  Centro de inicio y guía práctica
+                  {merchantSummary ? ` · ${merchantSummary.businessName}` : ''}
+                </p>
+                <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-balance mt-1.5">
+                  {merchantSummary
+                    ? `¡Hola${firstName ? `, ${firstName}` : ''}! Todo listo para optimizar tu carta QR.`
+                    : `¡Bienvenido${firstName ? `, ${firstName}` : ''}! Armá tu menú QR en minutos.`}
+                </h1>
+                <p className="mt-2.5 text-sm sm:text-base text-neutral-300 leading-relaxed">
+                  {merchantSummary
+                    ? 'Seguí la checklist, ensayá las herramientas sin tocar tus datos reales y escribinos por WhatsApp si necesitás una mano.'
+                    : `Empezás con ${FREE_TRIAL_SCANS} escaneadas gratis de prueba. Creá tu local hoy y seguí la guía interactiva paso a paso.`}
+                </p>
+
+                {merchantSummary ? (
+                  <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
+                    {merchantSummary.isActiveCurrentMonth ? (
+                      <span className="inline-flex items-center gap-1.5 text-emerald-400 font-semibold">
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Plan activo · Escaneos ilimitados</span>
+                      </span>
+                    ) : isTrialBlocked ? (
+                      <span className="inline-flex items-center gap-1.5 text-red-400 font-semibold">
+                        <Lock className="w-4 h-4" />
+                        <span>QR bloqueado por renovación de cuota</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold">
+                        <PauseCircle className="w-4 h-4" />
+                        <span>
+                          Prueba gratis: quedan {scansRemaining} de {FREE_TRIAL_SCANS} escaneos
+                        </span>
+                      </span>
+                    )}
+                    <span aria-hidden="true" className="text-white/25">
+                      ·
+                    </span>
+                    <span className="text-neutral-300 font-mono tabular-nums">
+                      {merchantSummary.itemsCount} platos cargados
+                    </span>
+                    <span aria-hidden="true" className="text-white/25">
+                      ·
+                    </span>
+                    <span className="text-neutral-300">
+                      {merchantSummary.isProPlan ? 'Plan Pro' : 'Plan Básico'}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    merchantSummary ? onOpenMerchantTab?.('menu') : onStartMerchant('mensual', 'basico')
+                  }
+                  className="inline-flex items-center gap-2 px-5 py-3 bg-[#D62300] text-white text-xs sm:text-sm font-bold rounded-lg hover:bg-[#B91C00] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>{merchantSummary ? 'Ir a mi panel' : 'Crear mi local ahora'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                {merchantSummary ? (
+                  <button
+                    type="button"
+                    onClick={() => onPreviewMenu?.(merchantSummary.slug)}
+                    className="inline-flex items-center gap-2 px-4 py-3 bg-white/10 border border-white/20 text-white text-xs sm:text-sm font-semibold rounded-lg hover:bg-white/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    <span>Ver menú QR</span>
+                  </button>
+                ) : null}
+                <a
+                  href={SUPPORT_WHATSAPP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-4 py-3 bg-emerald-600 text-white text-xs sm:text-sm font-bold rounded-lg hover:bg-emerald-700 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Soporte</span>
+                </a>
+              </div>
+            </div>
+          </div>
+
+          {/* Interactive Checklist, Walkthrough Simulators, FAQ & Direct Support */}
+          <InteractiveGuideHub
+            mode="home_logged_in"
+            businessName={merchantSummary?.businessName}
+            slug={merchantSummary?.slug}
+            itemsCount={merchantSummary?.itemsCount ?? 0}
+            isActiveCurrentMonth={merchantSummary?.isActiveCurrentMonth ?? false}
+            isProPlan={merchantSummary?.isProPlan ?? false}
+            scansUsed={scansUsed}
+            onStartOrCreateMerchant={() => onStartMerchant('mensual', 'basico')}
+            onOpenTab={(tab) => onOpenMerchantTab?.(tab)}
+            onPreviewMenu={(s) => onPreviewMenu?.(s)}
+            onOpenCheckout={(tier, plan) => onStartMerchant(plan || 'anual', tier || 'basico')}
+          />
+        </section>
+      ) : (
+      <>
       {/* Fast-Food & Traditional Argentine Commercial Hero */}
       <section className="relative bg-[#181412] text-white overflow-hidden">
         <img
@@ -234,6 +445,8 @@ export const LandingView: React.FC<LandingViewProps> = ({ onStartMerchant }) => 
                   src={dish.imageUrl}
                   alt={dish.name}
                   referrerPolicy="no-referrer"
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover"
                 />
               </div>
@@ -279,6 +492,8 @@ export const LandingView: React.FC<LandingViewProps> = ({ onStartMerchant }) => 
                   src={g.url}
                   alt={g.label}
                   referrerPolicy="no-referrer"
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-16 object-cover"
                 />
                 <p className="px-2 py-1 text-[11px] font-medium text-neutral-700 dark:text-neutral-300 truncate">
@@ -328,7 +543,17 @@ export const LandingView: React.FC<LandingViewProps> = ({ onStartMerchant }) => 
             </p>
           </div>
         </div>
+
+        {/* Interactive Walkthrough Preview for Visitors */}
+        <div className="mt-16">
+          <InteractiveGuideHub
+            mode="visitor_preview"
+            onStartOrCreateMerchant={() => onStartMerchant('mensual', 'basico')}
+          />
+        </div>
       </section>
+      </>
+      )}
 
       {/* Pricing & Subscription Section: Básico vs Pro */}
       <section id="planes" className="relative bg-[#181412] text-white overflow-hidden">

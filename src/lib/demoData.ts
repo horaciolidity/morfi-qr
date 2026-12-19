@@ -1,5 +1,4 @@
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { auth, storage } from './firebase';
+import { auth } from './firebase';
 import {
   ANNUAL_RATE_ARS,
   getCurrentMonthKey,
@@ -348,50 +347,76 @@ export async function compressAndUploadImage(file: File, nameHint = 'plato'): Pr
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-z0-9_-]/g, '')
       .slice(0, 18) || 'foto';
-  const rand = Math.random().toString(36).slice(2, 8);
-  const objectPath = `morfi-uploads/${currentUser.uid}/${safeBase}_${Date.now()}_${rand}.jpg`;
 
-  try {
-    const storageRef = ref(storage, objectPath);
-    await uploadBytes(storageRef, compressedBlob, {
-      contentType: 'image/jpeg',
-      cacheControl: 'public,max-age=31536000',
-    });
-    const downloadUrl = await getDownloadURL(storageRef);
-    return downloadUrl;
-  } catch (storageErr) {
-    // Fallback solo si el servidor Express local (/api/upload) está activo
-    try {
-      const dataUrl = await blobToDataUrl(compressedBlob);
-      const resp = await fetch('/api/upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dataUrl, filename: safeBase }),
-      });
-      const contentType = resp.headers.get('content-type') || '';
-      if (resp.ok && contentType.includes('application/json')) {
-        const payload = (await resp.json()) as { url?: string };
-        if (payload?.url) return payload.url;
-      }
-    } catch {
-      // Ignorar fallo de fallback si estamos en hosting estático (ej. Vercel)
-    }
+  const idToken = await currentUser.getIdToken();
+  const dataUrl = await blobToDataUrl(compressedBlob);
 
-    const code =
-      storageErr && typeof storageErr === 'object' && 'code' in storageErr
-        ? String((storageErr as { code?: string }).code)
-        : '';
+  const resp = await fetch('/api/upload', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ dataUrl, filename: safeBase }),
+  });
 
-    if (code === 'storage/unauthorized') {
-      throw new Error(
-        'Falta permiso en Firebase Storage. Pegá el contenido de storage.rules en tu consola de Firebase.',
-      );
-    }
-    if (code === 'storage/unauthenticated') {
-      throw new Error('Iniciá sesión con Google para poder subir fotos.');
-    }
+  const contentType = resp.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error('No se pudo conectar con el servicio de subida de imágenes.');
+  }
+
+  const payload = (await resp.json()) as {
+    url?: string;
+    error?: string;
+    provider?: string;
+  };
+
+  if (!resp.ok || !payload?.url) {
     throw new Error(
-      'No se pudo subir la foto a Firebase Storage. Activá Storage en Firebase Console y aplicá storage.rules.',
+      payload?.error ||
+        'No se pudo subir la foto a Cloudinary. Verificá las variables en tu servidor.',
     );
   }
+
+  return payload.url;
+}
+
+export async function downloadBackupPhoto(url: string, nameHint = 'foto'): Promise<void> {
+  if (!url) return;
+  const trimmed = url.trim();
+  const isRelative = trimmed.startsWith('/');
+  if (!isRelative) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        throw new Error('Enlace de imagen no válido.');
+      }
+    } catch {
+      throw new Error('Enlace de imagen no válido.');
+    }
+  }
+  const safeName =
+    nameHint
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9_-]/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40) || 'foto';
+
+  const resp = await fetch(trimmed);
+  if (!resp.ok) {
+    throw new Error(`No se pudo descargar "${nameHint}".`);
+  }
+  const blob = await resp.blob();
+  const ext = blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg';
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = `${safeName}.${ext}`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }

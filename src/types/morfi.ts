@@ -195,6 +195,17 @@ export const DEFAULT_BILLING_SETTINGS: BillingSettingsDoc = {
   mpLinkProAnnual: '',
 };
 
+export interface SystemAnnouncementDoc {
+  broadcastId: string;
+  title: string;
+  message: string;
+  audience: 'all' | 'selected';
+  targetOwnerIds: string[];
+  active: boolean;
+  showRefreshButton: boolean;
+  updatedAt?: unknown;
+}
+
 export const HERO_BG_IMAGE = '/src/assets/images/hero_fastfood_counter_1797538932198.jpg';
 export const GRILL_BG_IMAGE = '/src/assets/images/bg_grill_ember_1797538931403.jpg';
 
@@ -345,6 +356,61 @@ export function getYearMonthKeys(year: number): { key: string; shortLabel: strin
       fullLabel: `${MONTH_NAMES_FULL[idx]} ${year}`,
     };
   });
+}
+
+export interface NextPaymentCountdown {
+  daysLeft: number;
+  dueDateLabel: string;
+  urgency: 'ok' | 'warn' | 'urgent' | 'expired';
+  coveredUntilLabel: string;
+}
+
+export function getNextPaymentInfo(enabledMonths?: string[]): NextPaymentCountdown | null {
+  if (!Array.isArray(enabledMonths) || enabledMonths.length === 0) return null;
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const currentKey = getCurrentMonthKey();
+  if (!enabledMonths.includes(currentKey)) {
+    return {
+      daysLeft: 0,
+      dueDateLabel: 'Vencido',
+      urgency: 'expired',
+      coveredUntilLabel: 'Sin mes activo',
+    };
+  }
+
+  // Walk consecutive enabled months starting from the current month
+  let year = now.getFullYear();
+  let monthIdx = now.getMonth();
+  while (true) {
+    const nextMonthDate = new Date(year, monthIdx + 1, 1);
+    const nextKey = `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, '0')}`;
+    if (enabledMonths.includes(nextKey)) {
+      year = nextMonthDate.getFullYear();
+      monthIdx = nextMonthDate.getMonth();
+    } else {
+      break;
+    }
+  }
+
+  // Coverage runs through the last day of (year, monthIdx); next payment is the 1st of the following month
+  const lastDayCovered = new Date(year, monthIdx + 1, 0);
+  const dueDate = new Date(year, monthIdx + 1, 1);
+  const msPerDay = 24 * 60 * 60 * 1000;
+  const daysLeft = Math.max(0, Math.ceil((dueDate.getTime() - todayStart.getTime()) / msPerDay));
+
+  const formatDateEs = (d: Date) =>
+    `${d.getDate()} de ${MONTH_NAMES_FULL[d.getMonth()].toLowerCase()} de ${d.getFullYear()}`;
+
+  const urgency: NextPaymentCountdown['urgency'] =
+    daysLeft <= 0 ? 'expired' : daysLeft <= 3 ? 'urgent' : daysLeft <= 10 ? 'warn' : 'ok';
+
+  return {
+    daysLeft,
+    dueDateLabel: formatDateEs(dueDate),
+    urgency,
+    coveredUntilLabel: formatDateEs(lastDayCovered),
+  };
 }
 
 export function formatArs(amount: number): string {

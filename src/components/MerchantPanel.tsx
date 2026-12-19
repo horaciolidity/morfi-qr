@@ -15,6 +15,8 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  BookOpen,
+  CalendarClock,
   Camera,
   CheckCircle2,
   Copy,
@@ -41,7 +43,7 @@ import {
   X,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType, signInWithGoogle } from '../lib/firebase';
-import { compressAndUploadImage } from '../lib/demoData';
+import { compressAndUploadImage, downloadBackupPhoto } from '../lib/demoData';
 import {
   BASIC_ANNUAL_RATE_ARS,
   BASIC_MONTHLY_RATE_ARS,
@@ -55,6 +57,7 @@ import {
   GalleryCategory,
   getConsecutiveMonthKeys,
   getCurrentMonthKey,
+  getNextPaymentInfo,
   getPlanRateArs,
   getYearMonthKeys,
   GRILL_BG_IMAGE,
@@ -77,24 +80,27 @@ import {
   ThemePreset,
 } from '../types/morfi';
 import { MorfiLogo, downloadQrTableCardPng, QrCodeDisplay } from './MorfiLogo';
+import { InteractiveGuideHub, saveGuideFlag } from './InteractiveGuideHub';
+
+export type MerchantTab = 'menu' | 'tema' | 'qr' | 'negocio' | 'guia';
 
 interface MerchantPanelProps {
   user: User | null;
   authReady: boolean;
   preferredPlan: PlanType;
   preferredTier: PlanTier;
+  initialTab?: MerchantTab;
   mpReturnInfo?: MercadoPagoReturnInfo | null;
   onClearMpReturn?: () => void;
   onPreviewMenu: (slug: string) => void;
 }
-
-type MerchantTab = 'menu' | 'tema' | 'qr' | 'negocio';
 
 export const MerchantPanel: React.FC<MerchantPanelProps> = ({
   user,
   authReady,
   preferredPlan,
   preferredTier,
+  initialTab,
   mpReturnInfo,
   onClearMpReturn,
   onPreviewMenu,
@@ -104,13 +110,14 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
   const [savingCategory, setSavingCategory] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadingBg, setUploadingBg] = useState(false);
+  const [downloadingPhotos, setDownloadingPhotos] = useState(false);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const [menu, setMenu] = useState<MenuDoc | null>(null);
   const [subscription, setSubscription] = useState<SubscriptionDoc | null>(null);
   const [billingSettings, setBillingSettings] = useState<BillingSettingsDoc>(DEFAULT_BILLING_SETTINGS);
   const [items, setItems] = useState<MenuItemDoc[]>([]);
-  const [activeTab, setActiveTab] = useState<MerchantTab>('menu');
+  const [activeTab, setActiveTab] = useState<MerchantTab>(initialTab || 'menu');
   const [categoryFilter, setCategoryFilter] = useState<string>('Todas');
   const [galleryTab, setGalleryTab] = useState<'Todas' | GalleryCategory>('Todas');
   const newCategoryInputRef = useRef<HTMLInputElement | null>(null);
@@ -143,6 +150,7 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
 
   const [newCategory, setNewCategory] = useState('');
   const [bulkPercent, setBulkPercent] = useState('10');
+  const [qrHeadline, setQrHeadline] = useState('ESCANEÁ EL MENÚ');
 
   // Mercado Pago & Plan Upgrade Modal State
   const [showPayReport, setShowPayReport] = useState(false);
@@ -177,6 +185,12 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
   }, [preferredPlan, preferredTier]);
 
   useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
+
+  useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 5000);
     return () => clearTimeout(t);
@@ -208,6 +222,11 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
       }
 
       const menuDoc = menusSnap.docs[0].data() as MenuDoc;
+      try {
+        window.localStorage.removeItem(`menuqrpro_cache_${menuDoc.slug}`);
+      } catch {
+        // ignore storage errors
+      }
       setMenu(menuDoc);
       setEditName(menuDoc.businessName);
       setEditRubro(menuDoc.rubro);
@@ -664,6 +683,60 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
     }
   };
 
+  const isCustomPhotoUrl = (url?: string): boolean => {
+    if (!url) return false;
+    const trimmed = url.trim();
+    if (!trimmed) return false;
+    return !trimmed.startsWith('/src/assets/');
+  };
+
+  const handleDownloadCustomPhotosBackup = async () => {
+    if (!menu || downloadingPhotos) return;
+    const targets: { url: string; name: string }[] = [];
+    const seen = new Set<string>();
+
+    if (isCustomPhotoUrl(menu.coverImage) && !seen.has(menu.coverImage!)) {
+      seen.add(menu.coverImage!);
+      targets.push({ url: menu.coverImage!, name: `${menu.slug}-portada` });
+    }
+    for (const item of items) {
+      if (isCustomPhotoUrl(item.imageUrl) && !seen.has(item.imageUrl)) {
+        seen.add(item.imageUrl);
+        targets.push({ url: item.imageUrl, name: `${menu.slug}-${item.name}` });
+      }
+    }
+
+    if (targets.length === 0) {
+      showMsg('err', 'Todavía no tenés fotos propias subidas para descargar.');
+      return;
+    }
+
+    setDownloadingPhotos(true);
+    let okCount = 0;
+    try {
+      for (const target of targets) {
+        try {
+          await downloadBackupPhoto(target.url, target.name);
+          okCount += 1;
+        } catch {
+          // continue downloading remaining photos
+        }
+      }
+      if (okCount > 0) {
+        showMsg(
+          'ok',
+          okCount === targets.length
+            ? `Se descargaron ${okCount} foto${okCount === 1 ? '' : 's'} de respaldo.`
+            : `Se descargaron ${okCount} de ${targets.length} fotos de respaldo.`,
+        );
+      } else {
+        showMsg('err', 'El navegador bloqueó la descarga directa de las imágenes.');
+      }
+    } finally {
+      setDownloadingPhotos(false);
+    }
+  };
+
   const handleBgPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -881,6 +954,7 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
         bgStyle: editBgStyle,
         coverImage: editCover.trim().slice(0, 500) || HERO_BG_IMAGE,
       });
+      saveGuideFlag(menu.slug, 'themeCustomized', true);
       showMsg('ok', '¡Tema y fondo guardados! Ya se ven en tu carta QR.');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `menus/${menu.slug}`);
@@ -1385,10 +1459,89 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
   const activeTheme =
     MENU_THEME_PRESETS[menu.themePreset || 'burger'] || MENU_THEME_PRESETS.burger;
 
+  const nextPayment = getNextPaymentInfo(menu.enabledMonths);
   const latestNotice = notices[0] || null;
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-10">
+      {/* Top Countdown to Next Payment with Color-Coded Alert */}
+      {nextPayment ? (
+        <div
+          className={`mb-6 px-5 py-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+            nextPayment.urgency === 'ok'
+              ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/60 text-emerald-950 dark:text-emerald-100'
+              : nextPayment.urgency === 'warn'
+                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/60 text-amber-950 dark:text-amber-100'
+                : 'bg-red-50 dark:bg-red-950/45 border-red-300 dark:border-red-800/70 text-red-950 dark:text-red-100'
+          }`}
+        >
+          <div className="flex items-start sm:items-center gap-3.5">
+            <CalendarClock
+              className={`w-6 h-6 shrink-0 mt-0.5 sm:mt-0 ${
+                nextPayment.urgency === 'ok'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : nextPayment.urgency === 'warn'
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-red-600 dark:text-red-400'
+              }`}
+            />
+            <div>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <p className="text-sm font-extrabold">
+                  {nextPayment.urgency === 'expired'
+                    ? 'Cuota vencida · Renovación requerida'
+                    : nextPayment.daysLeft === 1
+                      ? 'Vence mañana · Falta 1 día para el próximo pago'
+                      : `Faltan ${nextPayment.daysLeft} días para el próximo pago`}
+                </p>
+                <span aria-hidden="true" className="opacity-40">
+                  ·
+                </span>
+                <span className="text-xs font-bold">
+                  {nextPayment.urgency === 'ok'
+                    ? 'Al día'
+                    : nextPayment.urgency === 'warn'
+                      ? 'Vence pronto'
+                      : 'Alerta de vencimiento'}
+                </span>
+              </div>
+              <p className="text-xs opacity-85 mt-0.5 font-mono tabular-nums">
+                {nextPayment.urgency === 'expired'
+                  ? 'Elegí tu plan para reactivar tus escaneos ilimitados.'
+                  : `Fecha de próximo pago: ${nextPayment.dueDateLabel} · Cubierto hasta el ${nextPayment.coveredUntilLabel}`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <span
+              className={`font-mono text-xl font-extrabold tabular-nums ${
+                nextPayment.urgency === 'ok'
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : nextPayment.urgency === 'warn'
+                    ? 'text-amber-700 dark:text-amber-300'
+                    : 'text-red-700 dark:text-red-300'
+              }`}
+            >
+              {nextPayment.urgency === 'expired' ? '0 días' : `${nextPayment.daysLeft} d`}
+            </span>
+            {nextPayment.urgency !== 'ok' ? (
+              <button
+                type="button"
+                onClick={() => openMercadoPagoCheckout()}
+                className={`px-4 py-2 text-xs font-bold text-white rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  nextPayment.urgency === 'warn'
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-[#D62300] hover:bg-[#B91C00]'
+                }`}
+              >
+                Renovar ahora
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       {verifyingMp ? (
         <div className="mb-6 px-4 py-3.5 rounded-xl border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/50 text-sky-900 dark:text-sky-200 text-sm font-semibold flex items-center gap-2.5">
           <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
@@ -1699,6 +1852,18 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
         >
           Local y Plan
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('guia')}
+          className={`inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'guia'
+              ? 'bg-white dark:bg-[#2C2724] text-neutral-900 dark:text-white shadow-sm'
+              : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+          }`}
+        >
+          <BookOpen className="w-4 h-4 text-[#D62300] dark:text-amber-400" />
+          <span>Guía y Soporte</span>
+        </button>
       </div>
 
       {/* Tab 1: Menu & Prices */}
@@ -1894,6 +2059,26 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
                         {formatArs(item.priceArs)}
                       </span>
                       <div className="flex items-center gap-1">
+                        {isCustomPhotoUrl(item.imageUrl) ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadBackupPhoto(item.imageUrl, item.name).catch((err) =>
+                                showMsg(
+                                  'err',
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'No se pudo descargar la foto.',
+                                ),
+                              )
+                            }
+                            className="p-2 text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-white/10 rounded-lg cursor-pointer"
+                            aria-label="Descargar foto"
+                            title="Descargar respaldo de esta foto"
+                          >
+                            <Download className="w-4 h-4" />
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           onClick={() => openEditItemModal(item)}
@@ -2198,10 +2383,15 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           <div className="lg:col-span-5 bg-[#181412] text-white rounded-2xl p-8 flex flex-col items-center text-center border border-transparent dark:border-white/10">
             <MorfiLogo variant="light" size="sm" />
-            <h2 className="font-display text-2xl font-extrabold mt-4">{menu.businessName}</h2>
-            <p className="text-xs text-neutral-400 mt-1 mb-6">{menu.neighborhood}</p>
+            <p className="font-display text-2xl sm:text-3xl font-black tracking-tight text-white mt-4 uppercase">
+              {qrHeadline.trim() || 'ESCANEÁ EL MENÚ'}
+            </p>
+            <h2 className="font-display text-lg font-bold text-amber-400 mt-1.5">
+              {menu.businessName}
+            </h2>
+            <p className="text-xs text-neutral-400 mt-0.5 mb-5">{menu.neighborhood}</p>
             <QrCodeDisplay url={qrUrl} size={230} />
-            <p className="mt-6 text-sm font-semibold">Escaneá para ver el menú y precios</p>
+            <p className="mt-5 text-sm font-semibold">Apuntá con la cámara de tu celu</p>
             <p className="mt-1 text-xs text-neutral-400 font-mono break-all">{qrUrl}</p>
           </div>
 
@@ -2216,18 +2406,34 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
               </p>
             </div>
 
+            <div>
+              <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                Título del cartel QR (se ve al imprimir o descargar)
+              </label>
+              <input
+                type="text"
+                maxLength={26}
+                value={qrHeadline}
+                onChange={(e) => setQrHeadline(e.target.value)}
+                placeholder="ESCANEÁ EL MENÚ"
+                className="w-full max-w-sm px-3.5 py-2.5 text-sm font-bold uppercase bg-white dark:bg-[#141211] text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-white/15 rounded-lg focus:outline-none focus:border-[#D62300]"
+              />
+            </div>
+
             <div className="flex flex-wrap gap-3">
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  saveGuideFlag(menu.slug, 'qrDownloaded', true);
                   downloadQrTableCardPng({
                     url: qrUrl,
                     businessName: menu.businessName,
                     neighborhood: menu.neighborhood,
                     slug: menu.slug,
                     accentHex: activeTheme.primaryHex,
-                  })
-                }
+                    headline: qrHeadline.trim() || 'ESCANEÁ EL MENÚ',
+                  });
+                }}
                 className="inline-flex items-center gap-2 px-5 py-3 bg-[#D62300] text-white text-sm font-bold rounded-lg hover:bg-[#B91C00] transition-colors cursor-pointer"
               >
                 <Download className="w-4 h-4" />
@@ -2469,9 +2675,64 @@ export const MerchantPanel: React.FC<MerchantPanelProps> = ({
                 <CreditCard className="w-4 h-4" />
                 <span>Pagar ahora con Mercado Pago</span>
               </button>
+
+              {(() => {
+                const customUrls = new Set<string>();
+                if (isCustomPhotoUrl(menu.coverImage)) customUrls.add(menu.coverImage!);
+                items.forEach((it) => {
+                  if (isCustomPhotoUrl(it.imageUrl)) customUrls.add(it.imageUrl);
+                });
+                const customCount = customUrls.size;
+                return (
+                  <div className="pt-4 border-t border-neutral-200 dark:border-white/10 space-y-2.5">
+                    <p className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                      Tus fotos propias ({customCount})
+                    </p>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
+                      Se guardan en la nube (Cloudinary) para que cualquier cliente las vea desde su
+                      celular al escanear tu QR y no las pierdas si cambiás de dispositivo.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={downloadingPhotos || customCount === 0}
+                      onClick={handleDownloadCustomPhotosBackup}
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 border border-neutral-300 dark:border-white/15 bg-neutral-50 dark:bg-[#141211] text-neutral-800 dark:text-neutral-100 text-xs font-semibold rounded-xl hover:bg-neutral-100 dark:hover:bg-[#2A2522] disabled:opacity-45 transition-colors cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>
+                        {downloadingPhotos
+                          ? 'Descargando respaldo...'
+                          : customCount === 0
+                            ? 'Sin fotos propias para respaldar'
+                            : `Descargar respaldo de fotos (${customCount})`}
+                      </span>
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
+      ) : null}
+
+      {/* Tab 5: Guía Interactiva y Soporte */}
+      {activeTab === 'guia' ? (
+        <InteractiveGuideHub
+          mode="merchant_tab"
+          businessName={menu.businessName}
+          slug={menu.slug}
+          itemsCount={items.length}
+          isActiveCurrentMonth={isActiveCurrentMonth}
+          isProPlan={isProPlan}
+          scansUsed={scansUsed}
+          onOpenTab={(tab) => setActiveTab(tab)}
+          onAddFirstDish={() => {
+            setActiveTab('menu');
+            openNewItemModal();
+          }}
+          onPreviewMenu={onPreviewMenu}
+          onOpenCheckout={(tier, plan) => openMercadoPagoCheckout(tier, plan)}
+        />
       ) : null}
 
       {/* Item Add/Edit Modal */}

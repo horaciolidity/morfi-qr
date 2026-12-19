@@ -126,6 +126,7 @@ export async function downloadQrTableCardPng(opts: {
   neighborhood: string;
   slug: string;
   accentHex?: string;
+  headline?: string;
 }): Promise<void> {
   const qrDataUrl = await QRCode.toDataURL(opts.url, {
     width: 640,
@@ -151,6 +152,7 @@ export async function downloadQrTableCardPng(opts: {
   if (!ctx) return;
 
   const accent = opts.accentHex || '#D62300';
+  const headline = (opts.headline || 'ESCANEÁ EL MENÚ').trim().toUpperCase().slice(0, 26);
 
   ctx.fillStyle = '#181412';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -159,24 +161,24 @@ export async function downloadQrTableCardPng(opts: {
   ctx.fillRect(0, 0, canvas.width, 28);
 
   ctx.fillStyle = '#F59E0B';
-  ctx.font = 'bold 46px system-ui, sans-serif';
+  ctx.font = 'bold 28px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('MENU QR PRO', canvas.width / 2, 108);
-
-  ctx.fillStyle = '#D4D4D8';
-  ctx.font = '600 22px system-ui, sans-serif';
-  ctx.fillText('ESCANEÁ EL MENÚ Y PEDÍ AL TOQUE', canvas.width / 2, 148);
+  ctx.fillText('MENU QR PRO', canvas.width / 2, 92);
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = 'bold 52px system-ui, sans-serif';
-  ctx.fillText(opts.businessName.slice(0, 32), canvas.width / 2, 232);
+  ctx.font = headline.length > 18 ? '900 58px system-ui, sans-serif' : '900 72px system-ui, sans-serif';
+  ctx.fillText(headline, canvas.width / 2, 174);
+
+  ctx.fillStyle = '#F4F4F5';
+  ctx.font = 'bold 40px system-ui, sans-serif';
+  ctx.fillText(opts.businessName.slice(0, 32), canvas.width / 2, 244);
 
   ctx.fillStyle = '#A1A1AA';
   ctx.font = '500 24px system-ui, sans-serif';
-  ctx.fillText(opts.neighborhood.slice(0, 48), canvas.width / 2, 276);
+  ctx.fillText(opts.neighborhood.slice(0, 48), canvas.width / 2, 286);
 
   const frameX = 150;
-  const frameY = 330;
+  const frameY = 328;
   const frameSize = 600;
   ctx.fillStyle = '#FFFFFF';
   ctx.beginPath();
@@ -190,7 +192,7 @@ export async function downloadQrTableCardPng(opts: {
   ctx.fillText('Apuntá con la cámara de tu celu', canvas.width / 2, 1020);
 
   ctx.fillStyle = '#F59E0B';
-  ctx.font = '500 24px system-ui, sans-serif';
+  ctx.font = '600 26px system-ui, sans-serif';
   ctx.fillText('Precios, combos y fotos actualizados', canvas.width / 2, 1068);
 
   ctx.fillStyle = '#A1A1AA';

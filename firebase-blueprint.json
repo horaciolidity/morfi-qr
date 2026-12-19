@@ -364,6 +364,57 @@
         "mpLinkProAnnual",
         "updatedAt"
       ]
+    },
+    "SystemAnnouncement": {
+      "title": "SystemAnnouncement",
+      "description": "Global or targeted broadcast notice created by SuperAdmin (displayed once per broadcastId to signed-in users).",
+      "type": "object",
+      "properties": {
+        "broadcastId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "audience": {
+          "type": "string",
+          "enum": ["all", "selected"]
+        },
+        "targetOwnerIds": {
+          "type": "array",
+          "description": "List of targeted Firebase Auth UIDs when audience is selected (max 100)."
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "showRefreshButton": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "broadcastId",
+        "title",
+        "message",
+        "audience",
+        "targetOwnerIds",
+        "active",
+        "showRefreshButton",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -402,6 +453,12 @@
         "$ref": "#/entities/BillingSettings"
       },
       "description": "Public billing / Mercado Pago destination configuration managed by SuperAdmin."
+    },
+    "/system_announcements/{announcementId}": {
+      "schema": {
+        "$ref": "#/entities/SystemAnnouncement"
+      },
+      "description": "Global or targeted broadcast notice created by SuperAdmin for signed-in merchants."
     }
   }
 }
